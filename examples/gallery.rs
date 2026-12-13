@@ -73,6 +73,11 @@ struct Gallery {
     open: Entity<PanelOpen>,
     /// Развёрнута ли рейка — тоже ширина, тоже раскладка.
     rail_open: Entity<RailOpen>,
+    /// Фокус корня. Без него привязки клавиш не работают вовсе: пока в окне
+    /// не сфокусировано ничего, контекст `Gallery` не включён, и Tab с Esc
+    /// уходят в никуда. Берём фокус на себя в первом кадре.
+    focus: gpui::FocusHandle,
+    focused_once: bool,
 }
 
 /// Какой экран открыт и как сюда пришли.
@@ -801,6 +806,10 @@ impl Work {
 impl Render for Gallery {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let open = self.open.read(cx).0;
+        if !self.focused_once {
+            self.focused_once = true;
+            window.focus(&self.focus, cx);
+        }
         let rail_w = if rail_collapsed(self.rail_open.read(cx).0, window) {
             okta_ui::RAIL_MIN
         } else {
@@ -810,6 +819,7 @@ impl Render for Gallery {
 
         div()
             .size_full()
+            .track_focus(&self.focus)
             .key_context("Gallery")
             .on_action(move |_: &ClosePanel, _, cx| {
                 shut.update(cx, |o, cx| {
@@ -894,7 +904,9 @@ fn main() {
                     current: current.clone(),
                 });
 
-                let gallery = cx.new(|_| Gallery {
+                let gallery = cx.new(|cx| Gallery {
+                    focus: cx.focus_handle(),
+                    focused_once: false,
                     rail,
                     work,
                     head,
