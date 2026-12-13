@@ -96,11 +96,13 @@ impl Render for Rail {
             .children(groups.map(|(title, items)| {
                 SidebarGroup::new(title).child(SidebarMenu::new().children(
                     items.iter().map(|(name, icon)| {
-                        // Кегль пункта рейки поднят с чертёжных 13,5 до 14,5:
-                        // решение владельца 14 декабря, мелкий читался хуже.
+                        // Кегль пункта рейки равен заголовку чипа: рейка и
+                        // середина читаются как одно окно, а не как две
+                        // программы рядом. Чертёжные 13,5 заменены по решению
+                        // владельца 14 декабря.
                         SidebarMenuItem::new(*name)
                             .icon(Icon::empty().path(*icon))
-                            .label_style(gpui::StyleRefinement::default().text_size(px(14.5)))
+                            .label_style(gpui::StyleRefinement::default().text_size(okta_ui::theme::size::TITLE))
                             .active(*name == "Сервер")
                     }),
                 ))
