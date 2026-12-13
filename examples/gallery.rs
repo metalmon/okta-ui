@@ -159,7 +159,8 @@ impl Render for Rail {
                 h_flex()
                     .w_full()
                     .h(theme::height::TITLE_BAR)
-                    .px(px(9.))
+                    // Одно поле от края на всё окно — `theme::space::EDGE`.
+                    .px(theme::space::EDGE)
                     .items_center()
                     .child(
                         IconButton::bare("rail-toggle", "icons/panel-left.svg").on_click(
@@ -249,7 +250,12 @@ impl Render for Chrome {
         let back = self.current.clone();
         let forward = self.current.clone();
 
-        TitleBar::new().h(theme::height::TITLE_BAR).child(
+        TitleBar::new()
+            .h(theme::height::TITLE_BAR)
+            // Кнопки окна у набора прижаты к краю; отводим им то же поле,
+            // что и знакам слева, с поправкой на их коробку.
+            .pr(theme::space::EDGE_WINDOW_CONTROLS)
+            .child(
             h_flex()
                 .gap(px(2.))
                 .items_center()

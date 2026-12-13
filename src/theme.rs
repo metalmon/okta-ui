@@ -116,8 +116,73 @@ pub fn install(cx: &mut App) -> Result<(), String> {
         k.ring = gpui::transparent_white();
         k.primary = c(PRIMARY);
         k.primary_foreground = c(CARD);
+        k.primary_hover = c(FG);
+        k.primary_active = c(FG);
         k.list = c(PANEL);
         k.list_hover = c(ACCENT);
+        k.list_active = c(ACCENT);
+        k.list_active_border = c(LINE);
+        k.list_even = c(PANEL);
+
+        // Незаполненное поле темы остаётся на умолчании набора, а умолчание у
+        // него синее — и всплывает там, где его не ждёшь: подпись выбранной
+        // доли переключателя была синей. Заполняем все поля органов, которые
+        // в окне встречаются, а не по одному после каждой находки.
+        let clear = gpui::transparent_white();
+        k.tab = clear;
+        k.tab_bar = c(MUTED);
+        k.tab_bar_segmented = c(MUTED);
+        k.tab_active = c(PANEL);
+        k.tab_foreground = c(MUTED_FG);
+        k.tab_active_foreground = c(FG);
+
+        k.link = c(FG);
+        k.link_hover = c(FG);
+        k.link_active = c(FG);
+        k.selection = c(ACCENT);
+        k.caret = c(FG);
+
+        k.secondary = c(MUTED);
+        k.secondary_foreground = c(FG);
+        k.secondary_hover = c(ACCENT);
+        k.secondary_active = c(ACCENT);
+
+        // Надпись на цветной заливке — бумагой, а не белым.
+        k.danger_foreground = c(CARD);
+        k.success_foreground = c(CARD);
+        k.warning_foreground = c(CARD);
+        k.info_foreground = c(CARD);
+        k.danger_hover = c(BAD);
+        k.danger_active = c(BAD);
+        k.success_hover = c(OK);
+        k.success_active = c(OK);
+        k.warning_hover = c(WARN);
+        k.warning_active = c(WARN);
+        k.info_hover = c(BUSY);
+        k.info_active = c(BUSY);
+
+        k.progress_bar = c(FG);
+        k.switch = c(MUTED);
+        k.switch_thumb = c(PANEL);
+        k.slider_bar = c(FG);
+        k.slider_thumb = c(PANEL);
+        k.skeleton = c(MUTED);
+
+        k.group_box = c(CARD);
+        k.group_box_foreground = c(FG);
+        k.description_list_label = c(CARD);
+        k.description_list_label_foreground = c(MUTED_FG);
+        k.accordion = c(CARD);
+
+        k.window_border = c(STRONG);
+        k.drag_border = c(STRONG);
+        k.drop_target = c(ACCENT);
+        k.status_bar = c(BG);
+        k.status_bar_border = c(LINE);
+
+        k.scrollbar = clear;
+        k.scrollbar_thumb = c(STRONG);
+        k.scrollbar_thumb_hover = c(MUTED_FG);
         // `input` в этом наборе — цвет рамки поля, а не его подложки
         // (подложку он берёт от `background`). Светлое в нём давало белую
         // обводку вокруг каждого поля — на тёплой бумаге она светилась.
@@ -177,6 +242,21 @@ pub mod weight {
 
     pub const HEADING: FontWeight = FontWeight::SEMIBOLD;
     pub const NAME: FontWeight = FontWeight::MEDIUM;
+}
+
+/// Поля от края окна. Правило одно на все четыре стороны: знак у края стоит
+/// на одном и том же расстоянии от него, где бы он ни был — в шапке рейки, в
+/// её подвале или в полосе заголовка. Разные поля читаются как перекос.
+pub mod space {
+    use super::px;
+    use gpui::Pixels;
+
+    /// Отступ коробки органа от края окна.
+    pub const EDGE: Pixels = px(12.);
+
+    /// Отступ для кнопок окна: их коробка 34, наша 30, и чтобы знаки встали
+    /// на одном расстоянии от своих краёв, поле меньше ровно на разницу.
+    pub const EDGE_WINDOW_CONTROLS: Pixels = px(10.);
 }
 
 /// Рост органов: кнопка и поле — 33, отметка и стрелка — 16.
