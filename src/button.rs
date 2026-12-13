@@ -1,0 +1,94 @@
+//! Кнопка с надписью. Два рода: обычная и главная.
+//!
+//! Числа из чертежа (`spec-tokens.md`): высота 33, поля по 14, скругление 4,
+//! кегль 13,5. Главная — на тёмной подложке `primary`.
+//!
+//! Внизу панели кнопка **одна**: «при исправном кнопки может не быть вовсе»
+//! (`spec-gpui-screens.md`). Красная — только для необратимого.
+
+use gpui::{
+    div, prelude::FluentBuilder, px, App, ClickEvent, ElementId, InteractiveElement, IntoElement,
+    ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window,
+};
+use gpui_component::ActiveTheme;
+use std::rc::Rc;
+
+/// Род кнопки.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Обычная: светлая, с рамкой.
+    #[default]
+    Plain,
+    /// Главная в панели: тёмная.
+    Primary,
+    /// Необратимое. Подтверждают вводом имени сервера — это дело раздела.
+    Danger,
+}
+
+#[derive(IntoElement)]
+pub struct Button {
+    id: ElementId,
+    label: SharedString,
+    kind: Kind,
+    on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
+}
+
+impl Button {
+    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            kind: Kind::Plain,
+            on_click: None,
+        }
+    }
+
+    pub fn primary(mut self) -> Self {
+        self.kind = Kind::Primary;
+        self
+    }
+
+    pub fn danger(mut self) -> Self {
+        self.kind = Kind::Danger;
+        self
+    }
+
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_click = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl RenderOnce for Button {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.theme();
+        let (bg, fg, border) = match self.kind {
+            Kind::Plain => (t.background, t.foreground, Some(t.border)),
+            Kind::Primary => (t.primary, t.primary_foreground, None),
+            Kind::Danger => (t.danger, t.primary_foreground, None),
+        };
+
+        div()
+            .id(self.id)
+            .flex_shrink_0()
+            .h(crate::theme::height::CONTROL)
+            .px(px(14.))
+            .rounded(t.radius)
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .bg(bg)
+            .text_color(fg)
+            .text_size(crate::theme::size::ITEM)
+            .when_some(border, |this, color| this.border_1().border_color(color))
+            .hover(|s| s.opacity(0.9))
+            .child(self.label)
+            .when_some(self.on_click, |this, handler| {
+                this.on_click(move |event, window, cx| handler(event, window, cx))
+            })
+    }
+}

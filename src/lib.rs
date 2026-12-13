@@ -55,12 +55,16 @@
 //! ничего о них не знает.
 
 mod block;
+mod button;
 mod chip;
 mod icon_button;
+mod panel;
 mod shell;
 pub mod theme;
 
 pub use block::Block;
+pub use button::{Button, Kind as ButtonKind};
 pub use chip::{Chip, Mark};
 pub use icon_button::IconButton;
+pub use panel::Panel;
 pub use shell::{layout, Layout, Shell, FLOOR, FOOT_HEIGHT, MIN_WINDOW, RAIL_MIN};

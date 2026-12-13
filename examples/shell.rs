@@ -183,15 +183,61 @@ struct Panel {
 impl Render for Panel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         tick("панель", &mut self.draws);
-        v_flex()
-            .p_4()
-            .gap_2()
-            .child(div().text_size(okta_ui::theme::size::PANEL).font_weight(okta_ui::theme::weight::HEADING).child(self.open.clone()))
+        let t = cx.theme();
+        let kv = |name: &str, value: &str| {
+            h_flex()
+                .w_full()
+                .py(px(5.))
+                .gap_3()
+                .justify_between()
+                .items_baseline()
+                .child(
+                    div()
+                        .text_size(okta_ui::theme::size::KV)
+                        .text_color(t.muted_foreground)
+                        .child(name.to_string()),
+                )
+                .child(
+                    div()
+                        .text_size(okta_ui::theme::size::NOTE)
+                        .font_family("JetBrains Mono")
+                        .child(value.to_string()),
+                )
+        };
+        let label = |text: &str| {
+            div()
+                .pt_3()
+                .pb_1()
+                .text_size(okta_ui::theme::size::LABEL)
+                .text_color(t.muted_foreground)
+                .child(text.to_string())
+        };
+
+        okta_ui::Panel::new(self.open.clone())
+            .crumb("служба хоста · voltd.service")
+            .menu(|_, _, _| {})
+            .on_close(|_, _, _| {})
+            .on_back(|_, _, _| {})
+            .action(okta_ui::Button::new("do", "Запустить").primary())
+            .child(label("Состояние"))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(div().size(px(7.)).rounded_full().bg(t.danger))
+                    .child(div().child("Не работает")),
+            )
+            .child(label("Что произошло"))
             .child(
                 div()
-                    .text_color(cx.theme().muted_foreground)
-                    .child("состояние · что произошло · что произойдёт"),
+                    .text_size(okta_ui::theme::size::KV)
+                    .child("Машина перезагружена в 03:40. Служба не запустилась, и запускать её после загрузки некому: задача сторожа не заведена."),
             )
+            .child(label("Из чего поднята"))
+            .child(kv("Размещение", "служба хоста"))
+            .child(kv("Юнит", "voltd.service"))
+            .child(kv("Слушает", "8443"))
+            .child(kv("После перезагрузки", "не запускается"))
     }
 }
 
