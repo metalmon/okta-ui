@@ -54,9 +54,13 @@
 //! Поэтому [`Shell`] состояния не держит: он раскладывает чужие виды и сам
 //! ничего о них не знает.
 
+mod block;
 mod chip;
+mod icon_button;
 mod shell;
 pub mod theme;
 
+pub use block::Block;
 pub use chip::{Chip, Mark};
-pub use shell::{layout, Layout, Shell, FLOOR, MIN_WINDOW, RAIL_MIN};
+pub use icon_button::IconButton;
+pub use shell::{layout, Layout, Shell, FLOOR, FOOT_HEIGHT, MIN_WINDOW, RAIL_MIN};

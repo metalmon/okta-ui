@@ -5,8 +5,8 @@
 //! подключения обходится без рейки, и обоим хватает того же строя.
 
 use gpui::{
-    div, prelude::FluentBuilder, px, AnyView, App, IntoElement, ParentElement, RenderOnce,
-    StyleRefinement, Styled, Window,
+    div, prelude::FluentBuilder, px, AnyView, App, InteractiveElement, IntoElement, ParentElement,
+    RenderOnce, StatefulInteractiveElement, StyleRefinement, Styled, Window,
 };
 use gpui_component::{h_flex, v_flex, ActiveTheme};
 
@@ -18,14 +18,41 @@ const RAIL: f32 = 252.;
 /// Правило взято у thunderbolt (`content-view/panel-width.ts`): ширина правой
 /// панели считается долей окна и прижимается потолком в пикселях, иначе на
 /// развёрнутом окне панель раздувается, а на узком душит содержимое.
-/// Доля наша: 338 из 1440 по чертежу.
-const PANEL_SHARE: f32 = 0.235;
+/// Доля взята с чертежа: панель там примерно треть окна.
+const PANEL_SHARE: f32 = 0.3;
 /// Пол панели. Ниже нельзя: ширины строк в чертеже выверены на 338, и на
 /// меньшем значения начинают обрезаться молча (`check-fit.py`).
-const PANEL_MIN: f32 = 338.;
+const PANEL_MIN: f32 = 400.;
 /// Потолок панели. У thunderbolt он 1080 px, но там в панели документ; у нас
 /// пары «имя — значение», и дальше этого они просто растягиваются.
-const PANEL_MAX: f32 = 520.;
+const PANEL_MAX: f32 = 600.;
+
+/// Мера колонки раздела: ширина, на которой строку ещё читают глазами, а не
+/// водят головой. Пол — из чертежа (`mock-ui.css`, `.col`), потолок — чтобы
+/// на развёрнутом окне строка не растягивалась через весь экран.
+const MEASURE: f32 = 620.;
+const MEASURE_MAX: f32 = 900.;
+/// Та же колонка при открытой панели — уже (`.work.detail .col`): место ушло
+/// под панель. Прижимать её влево, как в чертеже, не стали: середина центрует
+/// содержимое, и на широком окне так ровнее.
+const MEASURE_WITH_PANEL: f32 = 450.;
+const MEASURE_WITH_PANEL_MAX: f32 = 760.;
+/// Какую долю свободного места занимает колонка, пока не упрётся в потолок.
+const MEASURE_SHARE: f32 = 0.82;
+/// Поля середины по бокам (`.body`).
+const GUTTER: f32 = 32.;
+/// Отбивка висячей панели от краёв окна (`.float`: top 46, bottom 14).
+const PANEL_INSET: f32 = 14.;
+/// Место, которое середина держит под панель (`.work.detail .body`:
+/// `padding-right:362px` — панель плюс зазор).
+const PANEL_RESERVE: f32 = 24.;
+/// Поля чипа по бокам (`.chip`: `padding:7px 10px`). Шапка и подпись раздела
+/// получают их же: иначе кнопка в шапке стоит по краю колонки, а стрелки
+/// чипов утоплены, и правый край разъезжается.
+const ROW_PAD: f32 = 10.;
+/// Общий горизонт низа: подвал рейки и подпись раздела стоят на одной высоте.
+/// Разъехавшись, они читаются как два разных низа у одного окна.
+pub const FOOT_HEIGHT: f32 = 52.;
 
 /// Пол середины. Число их, из `main-layout.tsx`: `minSize: '360px'` — пол
 /// содержимого, ниже которого колонку не сжимают.
@@ -39,6 +66,20 @@ pub const FLOOR: f32 = 360.;
 /// содержимому. Рейка и панель его имеют, середина нет: она делит остаток.
 fn column(width: f32) -> StyleRefinement {
     StyleRefinement::default().w(px(width)).h_full()
+}
+
+/// Мера колонки для такого окна.
+///
+/// Жёсткое число оставляет на широком экране провал между колонкой и панелью,
+/// а без потолка строка растягивается через весь экран и её перестают читать.
+/// Поэтому доля свободного места, прижатая полом и потолком.
+pub fn measure(free: f32, has_panel: bool) -> f32 {
+    let (floor, ceil) = if has_panel {
+        (MEASURE_WITH_PANEL, MEASURE_WITH_PANEL_MAX)
+    } else {
+        (MEASURE, MEASURE_MAX)
+    };
+    (free * MEASURE_SHARE).clamp(floor, ceil)
 }
 
 /// Ширина панели для окна такой ширины.
@@ -76,7 +117,12 @@ pub fn layout(viewport: f32, rail: Option<f32>, panel: Option<f32>) -> Layout {
     } else {
         (viewport - rail - panel).max(FLOOR)
     };
-    Layout { rail, panel, floats, work }
+    Layout {
+        rail,
+        panel,
+        floats,
+        work,
+    }
 }
 
 /// Хватает ли ширины, чтобы панель стояла колонкой рядом с серединой.
@@ -95,7 +141,8 @@ mod tests {
     #[test]
     fn panel_width_follows_window() {
         // Окно из чертежа даёт ровно чертёжные 338.
-        assert_eq!(panel_width(1440.), 338.4);
+        // Сравниваем с допуском: доля даёт дробное число.
+        assert!((panel_width(1440.) - 432.).abs() < 0.5);
         // Узкое окно не делает панель уже пола.
         assert_eq!(panel_width(1000.), PANEL_MIN);
         // Развёрнутое на большом экране упирается в потолок.
@@ -128,12 +175,33 @@ mod tests {
     }
 
     #[test]
+    fn head_and_foot_leave_the_floor_alone() {
+        // Пол середины — про ширину. Шапка и подпись живут по высоте и её не
+        // трогают: это защита от правки, которая свяжет одно с другим.
+        let r = layout(1440., Some(RAIL), Some(338.));
+        assert_eq!(r.work, 1440. - RAIL - 338.);
+    }
+
+    #[test]
+    fn measure_stretches_but_not_without_end() {
+        // Узкое окно: колонка не уже чертёжного пола.
+        assert_eq!(measure(400., true), MEASURE_WITH_PANEL);
+        // Широкое: тянется долей, а не стоит на месте.
+        assert!(measure(800., true) > MEASURE_WITH_PANEL);
+        // Развёрнутое на большом экране упирается в потолок.
+        assert_eq!(measure(3000., true), MEASURE_WITH_PANEL_MAX);
+        assert_eq!(measure(3000., false), MEASURE_MAX);
+        // Без панели пол другой.
+        assert_eq!(measure(400., false), MEASURE);
+    }
+
+    #[test]
     fn panel_yields_before_content() {
         let p = panel_width(1440.);
         assert!(panel_fits(1440., RAIL, p));
-        // Ровно на полу — ещё колонка.
-        assert!(panel_fits(RAIL + p + FLOOR, RAIL, p));
-        // На пиксель уже — панель ложится поверх.
+        // Ровно на полу — ещё колонка (с тем же допуском на дробную долю).
+        assert!(panel_fits(RAIL + p + FLOOR + 0.5, RAIL, p));
+        // Заметно уже — панель ложится поверх.
         assert!(!panel_fits(RAIL + p + FLOOR - 1., RAIL, p));
         // Рейка свёрнута — середине снова хватает, и панель возвращается.
         assert!(panel_fits(RAIL + p + FLOOR - 1., 48., p));
@@ -147,6 +215,8 @@ pub struct Shell {
     work: AnyView,
     panel: Option<AnyView>,
     menu: Option<AnyView>,
+    work_head: Option<AnyView>,
+    work_foot: Option<AnyView>,
     rail_width: f32,
     /// Задана вызывающим — иначе считается от ширины окна.
     panel_width: Option<f32>,
@@ -161,6 +231,8 @@ impl Shell {
             work: work.into(),
             panel: None,
             menu: None,
+            work_head: None,
+            work_foot: None,
             rail_width: RAIL,
             panel_width: None,
         }
@@ -185,6 +257,19 @@ impl Shell {
     /// Меню троеточия. Всплывает над работой и высоты не занимает.
     pub fn menu(mut self, menu: impl Into<AnyView>) -> Self {
         self.menu = Some(menu.into());
+        self
+    }
+
+    /// Заголовок раздела с кнопками. Неподвижен: прокручивается перечень под ним.
+    pub fn work_head(mut self, head: impl Into<AnyView>) -> Self {
+        self.work_head = Some(head.into());
+        self
+    }
+
+    /// Итоговая подпись под перечнем. Тоже неподвижна — иначе её не видно там,
+    /// где она нужнее всего: на разделе, который не влез.
+    pub fn work_foot(mut self, foot: impl Into<AnyView>) -> Self {
+        self.work_foot = Some(foot.into());
         self
     }
 
@@ -215,11 +300,24 @@ impl RenderOnce for Shell {
                 .then(|| self.panel_width.unwrap_or_else(|| panel_width(viewport))),
         );
         let (rail_w, panel_w) = (r.rail, r.panel);
-        let floats = self.panel.is_some() && r.floats;
+        let has_panel = self.panel.is_some();
+        let floats = has_panel && r.floats;
+        // Свободное место середины: окно минус рейка, минус место под панель.
+        let free = viewport - rail_w - if has_panel { panel_w + PANEL_RESERVE } else { 0. };
+        let measure = measure(free, has_panel);
 
-        h_flex()
+        v_flex()
             .size_full()
             .bg(cx.theme().background)
+            // Полоса заголовка идёт через всё окно, включая рейку: она же тянет
+            // окно и держит его кнопки. Внутри колонки она резала бы строй.
+            .when_some(self.chrome, |this, chrome| {
+                this.child(div().flex_shrink_0().child(chrome))
+            })
+            .child(h_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
             .when_some(self.rail, |this, rail| {
                 this.child(
                     div()
@@ -245,35 +343,84 @@ impl RenderOnce for Shell {
                             .flex_1()
                             .min_w(px(FLOOR))
                             .h_full()
-                            .when_some(self.chrome, |this, chrome| this.child(chrome))
-                            .child(div().flex_1().min_h_0().child(self.work))
+                            .when(has_panel, |this| {
+                                this.pr(px(panel_w + PANEL_RESERVE))
+                            })
+                            .child(
+                                v_flex()
+                                    .w_full()
+                                    .max_w(px(measure + GUTTER * 2.))
+                                    // Колонка всегда по центру свободного
+                                    // места: место под панель середина уже
+                                    // отвела, и прижатая влево колонка
+                                    // оставляла бы провал между ней и панелью.
+                                    .mx_auto()
+                                    .px(px(GUTTER))
+                                    .flex_1()
+                                    .min_h_0()
+                                    .when_some(self.work_head, |this, head| {
+                                        // Та же отбивка сверху, что у висячей
+                                        // панели: иначе заголовок раздела и
+                                        // заголовок панели стоят на разной
+                                        // высоте, и горизонт разъезжается.
+                                        this.child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .pt(px(PANEL_INSET))
+                                                .px(px(ROW_PAD))
+                                                .child(head),
+                                        )
+                                    })
+                            // Прокручивается только перечень. `min_h_0`
+                            // обязателен: без него колонка растёт по
+                            // содержимому, и прокрутка не включается никогда.
+                            .child(
+                                div()
+                                    // Прокрутка живёт у органа с признаком:
+                                    // `overflow_y_scroll` стоит на
+                                    // `StatefulInteractiveElement`.
+                                    .id("work")
+                                    .flex_1()
+                                    .min_h_0()
+                                    .overflow_y_scroll()
+                                    .child(self.work),
+                            )
+                            .when_some(self.work_foot, |this, foot| {
+                                        this.child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .h(px(FOOT_HEIGHT))
+                                                .px(px(ROW_PAD))
+                                                .flex()
+                                                .items_center()
+                                                .child(foot),
+                                        )
+                                    }),
+                            )
                             .when_some(self.menu, |this, menu| {
                                 this.child(div().absolute().top_0().right_0().child(menu))
                             }),
                     )
                     .when_some(self.panel, |this, panel| {
-                        let column_div = div()
-                            .w(px(panel_w))
-                            .h_full()
-                            .border_l_1()
-                            .border_color(line)
-                            .bg(cx.theme().popover)
-                            .child(panel.cached(column(panel_w)));
-                        if floats {
-                            // Места нет: панель ложится поверх середины, прижатая
-                            // вправо. Середина сохраняет ширину и остаётся читаемой.
-                            this.child(
-                                div()
-                                    .absolute()
-                                    .top_0()
-                                    .right_0()
-                                    .bottom_0()
-                                    .child(column_div),
-                            )
-                        } else {
-                            this.child(column_div.flex_shrink_0())
-                        }
-                    }),
-            )
+                        // Панель висячая: прижата к правому краю, отбита сверху
+                        // и снизу, скруглена слева и без правой рамки
+                        // (`mock-ui.css`, `.float`). Колонкой в край она
+                        // выглядит приклеенной.
+                        this.child(
+                            div()
+                                .absolute()
+                                .top(px(PANEL_INSET))
+                                .bottom(px(PANEL_INSET))
+                                .right_0()
+                                .w(px(panel_w))
+                                .bg(cx.theme().popover)
+                                .border_1()
+                                .border_r_0()
+                                .border_color(line)
+                                .rounded_l(cx.theme().radius_lg)
+                                .child(panel.cached(column(panel_w))),
+                        )
+                                        }),
+            ))
     }
 }

@@ -66,7 +66,6 @@ pub fn install(cx: &mut App) -> Result<(), String> {
     // полосы прокрутки и текстовые виды остались бы на чужих умолчаниях, и
     // окно разошлось бы с чертежом молча.
     Theme::update(cx, |t| {
-
         t.font_family = SANS.into();
         t.mono_font_family = MONO.into();
         t.font_size = px(14.);
@@ -110,6 +109,51 @@ pub fn install(cx: &mut App) -> Result<(), String> {
     shrifty
 }
 
-/// Кегли чертежа. Органы берут их отсюда, чтобы не разойтись между собой.
-pub const TITLE: Pixels = px(15.);
-pub const NOTE: Pixels = px(12.5);
+/// Кегли чертежа (`spec-tokens.md`). Органы берут их отсюда и нигде не
+/// подбирают похожее: первый заход я рисовал по памяти, и вышло чужое лицо.
+pub mod size {
+    use super::px;
+    use gpui::Pixels;
+
+    /// Заголовок раздела.
+    pub const SECTION: Pixels = px(24.);
+    /// Заголовок панели просмотра.
+    pub const PANEL: Pixels = px(17.);
+    /// Заголовок чипа и строки дерева.
+    pub const TITLE: Pixels = px(14.);
+    /// Пункт рейки, кнопка, строка дерева.
+    pub const ITEM: Pixels = px(13.5);
+    /// Имя в паре «имя — значение».
+    pub const KV: Pixels = px(13.);
+    /// Отметка чипа.
+    pub const MARK: Pixels = px(13.);
+    /// Подзаголовок, подсказка, значение пары.
+    pub const NOTE: Pixels = px(12.5);
+    /// Подпись блока и группа рейки.
+    pub const LABEL: Pixels = px(12.);
+}
+
+/// Насыщенность по чертежу: 600 — заголовки, 500 — имена, остальное 400.
+pub mod weight {
+    use gpui::FontWeight;
+
+    pub const HEADING: FontWeight = FontWeight::SEMIBOLD;
+    pub const NAME: FontWeight = FontWeight::MEDIUM;
+}
+
+/// Рост органов: кнопка и поле — 33, отметка и стрелка — 16.
+pub mod height {
+    use super::px;
+    use gpui::Pixels;
+
+    pub const CONTROL: Pixels = px(33.);
+    /// Сам значок.
+    pub const GLYPH: Pixels = px(16.);
+    /// Коробка под значок у правого края строки. Одна и та же у стрелки чипа и
+    /// у кнопки шапки: в коробках разной ширины их середины не совпадают, и
+    /// правый край разъезжается на несколько пикселей.
+    pub const GLYPH_BOX: Pixels = px(26.);
+}
+
+/// Рамка окна и выбранного чипа — своего поля в наборе нет.
+pub const STRONG: u32 = 0xbfb4a3;

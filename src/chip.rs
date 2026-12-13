@@ -12,7 +12,7 @@ use gpui::{
     InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
     StatefulInteractiveElement, Styled, Window,
 };
-use gpui_component::{h_flex, v_flex, ActiveTheme};
+use gpui_component::{h_flex, v_flex, ActiveTheme, Icon, Sizable};
 use std::rc::Rc;
 
 /// Знак слева. Без отметки — обычная запись, перечисление.
@@ -42,27 +42,19 @@ impl Mark {
         }
     }
 
-    /// Знак внутри отметки.
+    /// Значок внутри отметки — из набора lucide, вшитого в `gpui-kit-assets`.
     ///
-    /// Галочки в словаре нет намеренно: `U+2713` отсутствует и в Golos Text, и в
-    /// JetBrains Mono, которые окно везёт с собой. Пришла бы она из системного
-    /// запасного шрифта — чужими метриками в кружке 16 px, а на машине без него
-    /// не пришла бы вовсе. «Сделано» рисуется заливкой, без знака.
-    fn sign(self) -> &'static str {
+    /// Знаком шрифта это рисовать нельзя: `U+2713` нет ни в Golos Text, ни в
+    /// JetBrains Mono, которые окно везёт с собой. В чертеже галочка приходила
+    /// из системного запасного шрифта, и это было незаметной случайностью.
+    fn icon(self) -> Option<&'static str> {
         match self {
-            Mark::None | Mark::Ok => "",
-            Mark::Warn | Mark::Bad => "!",
-            Mark::Busy => "…",
-            Mark::Off => "–",
+            Mark::None => None,
+            Mark::Ok => Some("icons/check.svg"),
+            Mark::Warn | Mark::Bad => Some("icons/circle-alert.svg"),
+            Mark::Busy => Some("icons/loader.svg"),
+            Mark::Off => Some("icons/minus.svg"),
         }
-    }
-
-    /// Беда заливается цветом целиком, предупреждение — подложкой.
-    ///
-    /// Цвета `warn` и `bad` по RDP со сжатием и при дальтонизме сходятся в одно
-    /// коричневое пятно. Светлота — признак, который переживает и то, и другое.
-    fn solid(self) -> bool {
-        matches!(self, Mark::Bad | Mark::Ok)
     }
 }
 
@@ -131,8 +123,9 @@ impl RenderOnce for Chip {
         h_flex()
             .id(self.id)
             .w_full()
-            .gap_3()
-            .px_3()
+            // Числа из чертежа: поля 7/10, зазор 11 (`spec-tokens.md`).
+            .gap(px(11.))
+            .px(px(10.))
             .py(px(7.))
             .rounded(t.radius)
             .border_1()
@@ -148,38 +141,38 @@ impl RenderOnce for Chip {
                 this.cursor_pointer().hover(|s| s.bg(t.accent))
             })
             .when_some(mark_color, |this, color| {
-                let solid = self.mark.solid();
+                // Знак без подложки: в чертеже отметка — тонкая галочка, а не
+                // светофор. Цвет здесь единственное яркое пятно на экране, и
+                // кружок вокруг него эту тишину ломает.
                 this.child(
                     div()
                         .flex_shrink_0()
-                        .size(px(16.))
-                        .rounded_full()
-                        .bg(if solid { color } else { color.opacity(0.16) })
-                        .text_color(if solid { t.background } else { color })
-                        .text_size(px(11.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(self.mark.sign()),
+                        .w(crate::theme::height::GLYPH)
+                        .text_color(color)
+                        .when_some(self.mark.icon(), |this, path| {
+                            this.child(Icon::empty().path(path).size(crate::theme::size::MARK))
+                        }),
                 )
             })
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
+                    // Подзаголовок отбит на 2 — так в чертеже.
                     .gap(px(2.))
                     // Межстрочный рост задаётся явно: по умолчанию он в полтора
                     // кегля, и строка в чертеже 56 px вырастает до 74.
                     .child(
                         div()
-                            .text_size(crate::theme::TITLE)
-                            .line_height(px(20.))
+                            .text_size(crate::theme::size::TITLE)
+                            .font_weight(crate::theme::weight::NAME)
+                            .line_height(px(19.))
                             .child(self.title),
                     )
                     .when_some(self.note, |this, note| {
                         this.child(
                             div()
-                                .text_size(crate::theme::NOTE)
+                                .text_size(crate::theme::size::NOTE)
                                 .line_height(px(17.))
                                 .text_color(t.muted_foreground)
                                 .child(note),
@@ -190,9 +183,16 @@ impl RenderOnce for Chip {
                 this.child(
                     div()
                         .flex_shrink_0()
-                        .text_size(px(13.))
+                        .size(crate::theme::height::GLYPH_BOX)
+                        .flex()
+                        .items_center()
+                        .justify_center()
                         .text_color(t.muted_foreground)
-                        .child("›"),
+                        .child(
+                            Icon::empty()
+                                .path("icons/chevron-right.svg")
+                                .size(crate::theme::height::GLYPH),
+                        ),
                 )
             })
             .when_some(self.on_click, |this, handler| {
