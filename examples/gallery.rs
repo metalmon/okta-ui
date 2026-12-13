@@ -245,6 +245,9 @@ fn lists(cx: &App) -> impl IntoElement {
 /// Экран «Ход работы»: шаги обряда, полосы, журнал, тревога и замечание.
 fn progress(cx: &App) -> impl IntoElement {
     let t = cx.theme();
+    // Числа и цвета — из чертежа (`.steps .n`), своего здесь ничего:
+    // будущий шаг — приглушённый кружок с номером, идущий — тёмный с номером,
+    // сделанный — зелёный с галочкой вместо номера.
     let step = |n: &str, title: &str, note: &str, done: bool, now: bool| {
         h_flex()
             .w_full()
@@ -271,12 +274,18 @@ fn progress(cx: &App) -> impl IntoElement {
                         } else if now {
                             this.bg(t.primary).text_color(t.background)
                         } else {
-                            this.border_1()
-                                .border_color(t.border)
-                                .text_color(t.muted_foreground)
+                            this.bg(t.muted).text_color(t.muted_foreground)
                         }
                     })
-                    .child(n.to_string()),
+                    .map(|this| {
+                        // У сделанного вместо номера галочка. Знаком её не
+                        // поставить: `U+2713` нет в везомых шрифтах.
+                        if done {
+                            this.child(Icon::empty().path("icons/check.svg").size(px(12.)))
+                        } else {
+                            this.child(n.to_string())
+                        }
+                    }),
             )
             .child(
                 v_flex()
