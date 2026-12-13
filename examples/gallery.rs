@@ -221,33 +221,16 @@ fn lists(cx: &App) -> impl IntoElement {
                         .child(div().text_size(theme::size::TITLE).child("Не проверялось")),
                 ),
         )
-        .child(Work::label("Крупное число: величина, которую ищут глазами", cx))
-        .child(
-            h_flex()
-                .gap_3()
-                .items_baseline()
-                .child(
-                    div()
-                        .text_size(px(26.))
-                        .font_weight(theme::weight::HEADING)
-                        .child("21 из 22"),
-                )
-                .child(
-                    div()
-                        .text_size(theme::size::NOTE)
-                        .text_color(t.muted_foreground)
-                        .child("проверок · 6,4 с"),
-                ),
-        )
 }
 
 
 /// Экран «Ход работы»: шаги обряда, полосы, журнал, тревога и замечание.
 fn progress(cx: &App) -> impl IntoElement {
     let t = cx.theme();
-    // Числа и цвета — из чертежа (`.steps .n`), своего здесь ничего:
-    // будущий шаг — приглушённый кружок с номером, идущий — тёмный с номером,
-    // сделанный — зелёный с галочкой вместо номера.
+    // Кружков с заливкой нет: цветовые пятна не в строе этого окна. Номер
+    // шага приглушённым, сделанный — той же галочкой, что в отметке чипа,
+    // идущий — тёмным и насыщеннее. Отступление от чертежа, решение
+    // владельца 14 декабря.
     let step = |n: &str, title: &str, note: &str, done: bool, now: bool| {
         h_flex()
             .w_full()
@@ -262,28 +245,21 @@ fn progress(cx: &App) -> impl IntoElement {
                 div()
                     .flex_shrink_0()
                     .size(px(22.))
-                    .rounded_full()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(theme::size::LABEL)
                     .font_family("JetBrains Mono")
+                    .text_size(theme::size::MARK)
                     .map(|this| {
                         if done {
-                            this.bg(t.success).text_color(t.background)
+                            this.text_color(t.success)
+                                .child(Icon::empty().path("icons/check.svg").size(px(14.)))
                         } else if now {
-                            this.bg(t.primary).text_color(t.background)
+                            this.text_color(t.foreground)
+                                .font_weight(theme::weight::NAME)
+                                .child(n.to_string())
                         } else {
-                            this.bg(t.muted).text_color(t.muted_foreground)
-                        }
-                    })
-                    .map(|this| {
-                        // У сделанного вместо номера галочка. Знаком её не
-                        // поставить: `U+2713` нет в везомых шрифтах.
-                        if done {
-                            this.child(Icon::empty().path("icons/check.svg").size(px(12.)))
-                        } else {
-                            this.child(n.to_string())
+                            this.text_color(t.muted_foreground).child(n.to_string())
                         }
                     }),
             )
