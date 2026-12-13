@@ -51,6 +51,14 @@ impl IconButton {
         }
     }
 
+    /// Своя коробка и свой значок — для стрелки возврата: она крупнее
+    /// прочих кнопок без рамки (`.foot .back` в чертеже — 33).
+    pub fn sized(mut self, box_size: Pixels, glyph: Pixels) -> Self {
+        self.size = box_size;
+        self.glyph = glyph;
+        self
+    }
+
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,

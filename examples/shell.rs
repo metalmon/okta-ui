@@ -218,7 +218,7 @@ impl Render for Panel {
             .menu(|_, _, _| {})
             .on_close(|_, _, _| {})
             .on_back(|_, _, _| {})
-            .action(okta_ui::Button::new("do", "Запустить").primary())
+            .action(okta_ui::Button::new("do", "Запустить").primary().foot())
             .child(label("Состояние"))
             .child(
                 h_flex()

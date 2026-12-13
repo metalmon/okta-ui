@@ -95,7 +95,11 @@ impl RenderOnce for Panel {
 
         v_flex()
             .size_full()
-            .p_4()
+            // Поля шире чертёжных 14/18/16: решение владельца 14 декабря,
+            // панели не хватало воздуха по краям.
+            .pt(px(18.))
+            .px(px(22.))
+            .pb(px(18.))
             .child(
                 h_flex()
                     .w_full()
@@ -154,6 +158,9 @@ impl RenderOnce for Panel {
                         .when_some(self.on_back, |this, handler| {
                             this.child(
                                 crate::IconButton::bare("panel-back", "icons/arrow-left.svg")
+                                    // Стрелка крупнее прочих: по ней возвращаются,
+                                    // и промахиваться по ней не должны.
+                                    .sized(px(33.), px(20.))
                                     .on_click(move |e, window, cx| handler(e, window, cx)),
                             )
                         })

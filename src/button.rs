@@ -13,6 +13,11 @@ use gpui::{
 use gpui_component::ActiveTheme;
 use std::rc::Rc;
 
+/// Ширина главной кнопки в подвале панели. Постоянная по договору спеки:
+/// «ширина постоянная, текст по центру» — чтобы кнопка не прыгала от длины
+/// слова при переходе между панелями. Число из чертежа (`.foot .btn.primary`).
+pub const FOOT_WIDTH: f32 = 168.;
+
 /// Род кнопки.
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -30,6 +35,7 @@ pub struct Button {
     id: ElementId,
     label: SharedString,
     kind: Kind,
+    fixed: bool,
     on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
 }
 
@@ -39,12 +45,19 @@ impl Button {
             id: id.into(),
             label: label.into(),
             kind: Kind::Plain,
+            fixed: false,
             on_click: None,
         }
     }
 
     pub fn primary(mut self) -> Self {
         self.kind = Kind::Primary;
+        self
+    }
+
+    /// Кнопка подвала панели: постоянной ширины.
+    pub fn foot(mut self) -> Self {
+        self.fixed = true;
         self
     }
 
@@ -75,7 +88,13 @@ impl RenderOnce for Button {
             .id(self.id)
             .flex_shrink_0()
             .h(crate::theme::height::CONTROL)
-            .px(px(14.))
+            .map(|this| {
+                if self.fixed {
+                    this.w(px(FOOT_WIDTH))
+                } else {
+                    this.px(px(14.))
+                }
+            })
             .rounded(t.radius)
             .flex()
             .items_center()
