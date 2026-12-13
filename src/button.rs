@@ -86,6 +86,13 @@ impl RenderOnce for Button {
 
         div()
             .id(self.id)
+            // Нажимают и с клавиатуры. Рамка фокуса поверх своей: у кнопки с
+            // заливкой своей рамки нет, и рисовать её только в фокусе значило
+            // бы двигать кнопку на пиксель.
+            .tab_index(0)
+            .border_1()
+            .border_color(gpui::transparent_white())
+            .focus(|s| s.border_color(crate::theme::ring()))
             .flex_shrink_0()
             .h(crate::theme::height::CONTROL)
             .map(|this| {
@@ -103,7 +110,7 @@ impl RenderOnce for Button {
             .bg(bg)
             .text_color(fg)
             .text_size(crate::theme::size::ITEM)
-            .when_some(border, |this, color| this.border_1().border_color(color))
+            .when_some(border, |this, color| this.border_color(color))
             .hover(|s| s.opacity(0.9))
             .child(self.label)
             .when_some(self.on_click, |this, handler| {

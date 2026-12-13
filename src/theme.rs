@@ -8,7 +8,7 @@
 //! поля набора, а те, по которым рисуют наши органы и его рейка: остальное
 //! остаётся его умолчанием и всплывёт, когда понадобится.
 
-use gpui::{px, rgb, App, Hsla, Pixels, Rgba};
+use gpui::{px, rgb, App, Hsla, Rgba};
 use gpui_component::Theme;
 use std::borrow::Cow;
 
@@ -25,7 +25,10 @@ pub const ACCENT: u32 = 0xeeebe6;
 pub const FG: u32 = 0x262120;
 pub const MUTED_FG: u32 = 0x655e56;
 /// Подписи блоков. Своего поля в наборе нет, берут отсюда.
-pub const DIM: u32 = 0x746d63;
+///
+/// Притемнено против чертежа: 0x746d63 давал на приглушённой подложке 4,37:1
+/// при кегле 12, то есть ниже нормы. Стало 5,0:1.
+pub const DIM: u32 = 0x6b645a;
 
 pub const LINE: u32 = 0xe5dfd5;
 pub const LINE_2: u32 = 0xeee9e1;
@@ -35,8 +38,13 @@ pub const OK: u32 = 0x237a3f;
 pub const WARN: u32 = 0x8f6210;
 pub const BAD: u32 = 0x8f2f2f;
 /// Работа идёт. В наборе ближайшее поле зовётся `info`, и занимаем его им:
-/// синего «сведения» у нас нет, а янтарное «идёт» есть на каждом экране.
-pub const BUSY: u32 = 0xf0a81e;
+/// синего «сведения» у нас нет, а «идёт» есть на каждом экране.
+///
+/// Чертёжный янтарь 0xf0a81e давал на бумаге **1,82:1** — единственная
+/// отметка, которая говорит «прямо сейчас», была единственной нечитаемой, а
+/// по RDP пропадала совсем. Приглушён до 5,3:1; различает отметки знак
+/// (`…` против `!`), а цвет остался оттенком.
+pub const BUSY: u32 = 0x8a5a00;
 
 pub const SANS: &str = "Golos Text";
 pub const MONO: &str = "JetBrains Mono";
@@ -92,19 +100,49 @@ pub fn install(cx: &mut App) -> Result<(), String> {
         k.popover = c(PANEL);
         k.popover_foreground = c(FG);
         k.title_bar = c(BG);
-        k.title_bar_border = c(LINE_2);
+        // Полосы под заголовком нет: подложка у него и у работы одна, и шов
+        // между ними читался как лишняя линия поперёк окна. Разделяет их
+        // рейка слева, а не черта сверху.
+        k.title_bar_border = c(BG);
 
         k.success = c(OK);
         k.warning = c(WARN);
         k.danger = c(BAD);
         k.info = c(BUSY);
 
+        // Своего свечения у набора нет: его рамка в два пикселя вокруг
+        // выпадающего списка — чужая в тихом окне. Фокус у нас говорит
+        // волосяной рамкой у кнопок и подчёркиванием у полей.
+        k.ring = gpui::transparent_white();
         k.primary = c(PRIMARY);
         k.primary_foreground = c(CARD);
         k.list = c(PANEL);
         k.list_hover = c(ACCENT);
-        k.input = c(PANEL);
+        // `input` в этом наборе — цвет рамки поля, а не его подложки
+        // (подложку он берёт от `background`). Светлое в нём давало белую
+        // обводку вокруг каждого поля — на тёплой бумаге она светилась.
+        k.input = c(LINE);
     });
+
+    // Полоса прокрутки: тонкая и в поле, а не брусок поверх текста. Вид её
+    // живёт в основе набора — в теме `gpui-component` только цвета, ширины
+    // там нет. Ставим после `Theme::update`: он пересобирает основу целиком
+    // (`sync_base`) и наш вид бы затёр.
+    let base = gpui_base::Theme::global(cx);
+    let scrollbar = gpui_base::ScrollbarTheme::new()
+        .with_mode(base.scrollbar.mode())
+        .with_motion(base.scrollbar.motion())
+        .with_styles(
+            gpui_base::ScrollbarStyles::default()
+                // Дорожки нет вовсе: в тихом окне она лишняя линия.
+                .track(|s| s.bg(gpui::transparent_white()))
+                .track_hover(|s| s.bg(gpui::transparent_white()))
+                .track_active(|s| s.bg(gpui::transparent_white()))
+                .thumb(|s| s.bg(c(STRONG)).width(px(3.)).inset(px(6.)).radius(px(2.)))
+                .thumb_hover(|s| s.bg(c(MUTED_FG)).width(px(5.)).inset(px(5.)).radius(px(2.)))
+                .thumb_active(|s| s.bg(c(MUTED_FG)).width(px(5.)).inset(px(5.)).radius(px(2.))),
+        );
+    cx.set_global(gpui_base::Theme { scrollbar, ..base });
 
     shrifty
 }
@@ -149,11 +187,27 @@ pub mod height {
     pub const CONTROL: Pixels = px(33.);
     /// Сам значок.
     pub const GLYPH: Pixels = px(16.);
+    /// Полоса заголовка. Выше набора (34): в неё встают стрелки хода и
+    /// кнопка сворачивания рейки, и им нужен воздух.
+    pub const TITLE_BAR: Pixels = px(44.);
     /// Коробка под значок у правого края строки. Одна и та же у стрелки чипа и
     /// у кнопки шапки: в коробках разной ширины их середины не совпадают, и
     /// правый край разъезжается на несколько пикселей.
-    pub const GLYPH_BOX: Pixels = px(26.);
+    ///
+    /// Крупнее чертёжных 26: на 125 % это 32 физических пикселя, и по крестику
+    /// панели перестают промахиваться. Значок внутри остался прежним.
+    pub const GLYPH_BOX: Pixels = px(30.);
 }
 
 /// Рамка окна и выбранного чипа — своего поля в наборе нет.
 pub const STRONG: u32 = 0xbfb4a3;
+
+/// Рамка сфокусированного органа. Чернилами, а не цветом: окно тихое, и
+/// синяя рамка набора в нём чужая.
+pub const RING: u32 = 0x393530;
+
+/// Цвет рамки фокуса. Берут органы: в теме набора это поле прозрачно, чтобы
+/// его собственные органы не светились.
+pub fn ring() -> Hsla {
+    c(RING)
+}

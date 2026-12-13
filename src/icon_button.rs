@@ -5,7 +5,7 @@
 //! | Род | Размер | Рамка | Значок |
 //! |---|---|---|---|
 //! | [`IconButton::head`] (`.hb`) | 33×33 | `line`, при наведении `strong` | 18 |
-//! | [`IconButton::bare`] (`.ico`) | 26×26 | нет | 15 |
+//! | [`IconButton::bare`] (`.ico`) | 30×30 | нет | 15 |
 //!
 //! Круглых кнопок в окне нет: скругление у всех органов одно, 4.
 
@@ -13,7 +13,7 @@ use gpui::{
     div, prelude::FluentBuilder, px, App, ClickEvent, ElementId, InteractiveElement, IntoElement,
     ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window,
 };
-use gpui_component::{ActiveTheme, Icon, Sizable};
+use gpui_component::{ActiveTheme, Icon};
 use std::rc::Rc;
 
 #[derive(IntoElement)]
@@ -23,6 +23,7 @@ pub struct IconButton {
     bordered: bool,
     size: Pixels,
     glyph: Pixels,
+    enabled: bool,
     on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
 }
 
@@ -35,6 +36,7 @@ impl IconButton {
             bordered: true,
             size: px(33.),
             glyph: px(18.),
+            enabled: true,
             on_click: None,
         }
     }
@@ -45,8 +47,10 @@ impl IconButton {
             id: id.into(),
             icon: icon.into(),
             bordered: false,
-            size: px(26.),
+            // Крупнее чертёжных 26: см. `theme::height::GLYPH_BOX`.
+            size: crate::theme::height::GLYPH_BOX,
             glyph: px(15.),
+            enabled: true,
             on_click: None,
         }
     }
@@ -56,6 +60,15 @@ impl IconButton {
     pub fn sized(mut self, box_size: Pixels, glyph: Pixels) -> Self {
         self.size = box_size;
         self.glyph = glyph;
+        self
+    }
+
+    /// Недоступная кнопка: видна, но не нажимается и клавиатурой не берётся.
+    ///
+    /// Убрать её совсем нельзя — место, где была стрелка возврата, не должно
+    /// пустовать и прыгать; но обещать действие, которого нет, тоже нельзя.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
         self
     }
 
@@ -72,30 +85,40 @@ impl RenderOnce for IconButton {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
         let bordered = self.bordered;
+        let enabled = self.enabled;
 
         div()
             .id(self.id)
+            // Кнопку берут и с клавиатуры: Tab доводит, рамка показывает, где
+            // он. Рамка стоит всегда и у не сфокусированной прозрачна - иначе
+            // фокус сдвигал бы кнопку на пиксель.
+            .when(enabled, |this| {
+                this.tab_index(0).focus(|s| s.border_color(crate::theme::ring()))
+            })
+            .border_1()
+            .border_color(gpui::transparent_white())
             .flex_shrink_0()
             .size(self.size)
             .rounded(t.radius)
             .flex()
             .items_center()
             .justify_center()
-            .cursor_pointer()
+            .when(enabled, |this| this.cursor_pointer())
             .when(bordered, |this| {
-                this.border_1()
-                    .border_color(t.border)
+                this.border_color(t.border)
                     .bg(t.popover)
                     .text_color(t.foreground)
                     // При наведении рамка темнеет, подложка светлеет — так в
                     // чертеже: кнопка отзывается, но не загорается цветом.
-                    .hover(|s| s.bg(t.background))
+                    .when(enabled, |this| this.hover(|s| s.bg(t.background)))
             })
-            .when(!bordered, |this| {
-                this.text_color(t.muted_foreground).hover(|s| s.bg(t.accent))
-            })
+            .when(!bordered, |this| this.text_color(t.muted_foreground))
+            .when(!bordered && enabled, |this| this.hover(|s| s.bg(t.accent)))
+            // Недоступная уходит в цвет линии: видно, что место занято, и
+            // видно, что нажимать нечего.
+            .when(!enabled, |this| this.text_color(t.border))
             .child(Icon::empty().path(self.icon).size(self.glyph))
-            .when_some(self.on_click, |this, handler| {
+            .when_some(self.on_click.filter(|_| enabled), |this, handler| {
                 this.on_click(move |event, window, cx| handler(event, window, cx))
             })
     }

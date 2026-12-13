@@ -12,7 +12,7 @@ use gpui::{
     InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
     StatefulInteractiveElement, Styled, Window,
 };
-use gpui_component::{h_flex, v_flex, ActiveTheme, Icon, Sizable};
+use gpui_component::{h_flex, v_flex, ActiveTheme, Icon};
 use std::rc::Rc;
 
 /// Знак слева. Без отметки — обычная запись, перечисление.
@@ -135,37 +135,40 @@ impl RenderOnce for Chip {
             .px(px(10.))
             .py(px(7.))
             .rounded(t.radius)
+            // Рамка стоит всегда и прозрачна: её цвет занимает фокус, а
+            // выбранный говорит подложкой. Своя рамка у выбранного вставала
+            // рядом с волосяной линией группы, и чип читался обведённым
+            // дважды.
             .border_1()
-            // Рамка стоит всегда: у невыбранного она прозрачная, иначе выбор
-            // сдвигал бы строку на пиксель.
-            .border_color(if self.current {
-                t.border
-            } else {
-                transparent_white()
-            })
+            .border_color(transparent_white())
             .when(self.current, |this| this.bg(t.accent))
             .when(clickable, |this| {
-                this.cursor_pointer().hover(|s| s.bg(t.accent))
+                // Нажимают и с клавиатуры: Tab доводит, рамка показывает где.
+                this.cursor_pointer()
+                    .tab_index(0)
+                    .hover(|s| s.bg(t.accent))
+                    .focus(|s| s.border_color(crate::theme::ring()))
             })
-            .when_some(mark_color, |this, color| {
-                // Знак без подложки: в чертеже отметка — тонкая галочка, а не
-                // светофор. Цвет здесь единственное яркое пятно на экране, и
-                // кружок вокруг него эту тишину ломает.
-                this.child(
-                    div()
-                        .flex_shrink_0()
-                        .size(crate::theme::height::GLYPH)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(color)
-                        .text_size(crate::theme::size::MARK)
-                        .when_some(self.mark.glyph(), |this, glyph| this.child(glyph))
-                        .when_some(self.mark.icon(), |this, path| {
-                            this.child(Icon::empty().path(path).size(crate::theme::size::MARK))
-                        }),
-                )
-            })
+            // Коробка отметки стоит всегда, даже пустая. Без неё запись без
+            // отметки съезжала влево на 27 px, и в перечне, где часть записей
+            // приговор, а часть просто запись, левый край плясал.
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .size(crate::theme::height::GLYPH)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(crate::theme::size::MARK)
+                    // Знак без подложки: в чертеже отметка — тонкая галочка, а
+                    // не светофор. Цвет здесь только оттенок знака; говорит
+                    // знак.
+                    .when_some(mark_color, |this, color| this.text_color(color))
+                    .when_some(self.mark.glyph(), |this, glyph| this.child(glyph))
+                    .when_some(self.mark.icon(), |this, path| {
+                        this.child(Icon::empty().path(path).size(crate::theme::size::MARK))
+                    }),
+            )
             .child(
                 v_flex()
                     .flex_1()

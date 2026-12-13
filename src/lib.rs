@@ -69,4 +69,6 @@ pub use chip::{Chip, Mark};
 pub use icon_button::IconButton;
 pub use panel::Panel;
 pub use rows::{Row, Rows};
-pub use shell::{layout, Layout, Shell, FLOOR, FOOT_HEIGHT, MIN_WINDOW, RAIL_MIN};
+pub use shell::{
+    layout, min_window, rail_fits, Layout, Shell, FLOOR, FOOT_HEIGHT, MIN_WINDOW, RAIL, RAIL_MIN,
+};
