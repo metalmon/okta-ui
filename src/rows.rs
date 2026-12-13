@@ -1,0 +1,126 @@
+//! Плотная строка: имя слева, значение справа.
+//!
+//! Самый частый орган чертежа — 289 применений. Отличается от чипа назначением,
+//! и разница эта не украшательство: **чип нажимают, строку читают**
+//! (`spec-gpui-screens.md`: «строки-чипы там, где в них тыкают; плотный блок с
+//! разделителями там, где их читают. Разница между чипом и строкой кодирует,
+//! кликабельно ли»).
+//!
+//! Значение — моноширинным с табличными цифрами: столбец чисел должен
+//! читаться столбцом, а не рябить.
+
+use gpui::{
+    div, prelude::FluentBuilder, px, App, IntoElement, ParentElement, RenderOnce, SharedString,
+    Styled, Window,
+};
+use gpui_component::{h_flex, v_flex, ActiveTheme};
+
+/// Одна строка: что и сколько.
+#[derive(IntoElement)]
+pub struct Row {
+    what: SharedString,
+    value: Option<SharedString>,
+    /// Длинное значение переносится, а не обрезается многоточием.
+    wrap: bool,
+    last: bool,
+}
+
+impl Row {
+    pub fn new(what: impl Into<SharedString>) -> Self {
+        Self {
+            what: what.into(),
+            value: None,
+            wrap: false,
+            last: false,
+        }
+    }
+
+    pub fn value(mut self, value: impl Into<SharedString>) -> Self {
+        self.value = Some(value.into());
+        self
+    }
+
+    /// Значению разрешено перенестись: путь или список портов обрезать нельзя.
+    pub fn wrap(mut self, wrap: bool) -> Self {
+        self.wrap = wrap;
+        self
+    }
+
+    fn last(mut self, last: bool) -> Self {
+        self.last = last;
+        self
+    }
+}
+
+impl RenderOnce for Row {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.theme();
+        h_flex()
+            .w_full()
+            .gap(px(11.))
+            .px(px(10.))
+            .py(px(6.))
+            .when(!self.last, |this| {
+                this.border_b_1().border_color(t.border.opacity(0.6))
+            })
+            .when(self.wrap, |this| this.items_start())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(crate::theme::size::KV)
+                    .child(self.what),
+            )
+            .when_some(self.value, |this, value| {
+                this.child(
+                    div()
+                        .when(!self.wrap, |this| this.flex_shrink_0())
+                        .when(self.wrap, |this| this.max_w(gpui::relative(0.55)))
+                        .font_family("JetBrains Mono")
+                        .text_size(crate::theme::size::NOTE)
+                        .text_color(t.muted_foreground)
+                        .child(value),
+                )
+            })
+    }
+}
+
+/// Плотный блок строк: линия сверху и разделители между.
+#[derive(IntoElement)]
+pub struct Rows {
+    rows: Vec<Row>,
+}
+
+impl Rows {
+    pub fn new() -> Self {
+        Self { rows: Vec::new() }
+    }
+
+    pub fn row(mut self, row: Row) -> Self {
+        self.rows.push(row);
+        self
+    }
+}
+
+impl Default for Rows {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RenderOnce for Rows {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let line = cx.theme().border.opacity(0.6);
+        let last = self.rows.len().saturating_sub(1);
+        v_flex()
+            .w_full()
+            .border_t_1()
+            .border_color(line)
+            .children(
+                self.rows
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, row)| row.last(i == last)),
+            )
+    }
+}

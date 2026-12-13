@@ -59,6 +59,7 @@ mod button;
 mod chip;
 mod icon_button;
 mod panel;
+mod rows;
 mod shell;
 pub mod theme;
 
@@ -67,4 +68,5 @@ pub use button::{Button, Kind as ButtonKind};
 pub use chip::{Chip, Mark};
 pub use icon_button::IconButton;
 pub use panel::Panel;
+pub use rows::{Row, Rows};
 pub use shell::{layout, Layout, Shell, FLOOR, FOOT_HEIGHT, MIN_WINDOW, RAIL_MIN};

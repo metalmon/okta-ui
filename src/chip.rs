@@ -42,19 +42,26 @@ impl Mark {
         }
     }
 
-    /// Значок внутри отметки — из набора lucide, вшитого в `gpui-kit-assets`.
+    /// Знак отметки.
     ///
-    /// Знаком шрифта это рисовать нельзя: `U+2713` нет ни в Golos Text, ни в
-    /// JetBrains Mono, которые окно везёт с собой. В чертеже галочка приходила
-    /// из системного запасного шрифта, и это было незаметной случайностью.
-    fn icon(self) -> Option<&'static str> {
+    /// В чертеже это **голые знаки**, а не значки в кружках: `!` у внимания,
+    /// `–` у неприменимого, `…` у идущей работы. Все три есть в Golos Text,
+    /// и рисовать их значком незачем.
+    ///
+    /// Исключение одно — галочка: `U+2713` нет ни в Golos, ни в JetBrains
+    /// Mono. В браузере её подставлял системный шрифт, в окне подставлять
+    /// нечего, поэтому она приходит значком lucide.
+    fn glyph(self) -> Option<&'static str> {
         match self {
-            Mark::None => None,
-            Mark::Ok => Some("icons/check.svg"),
-            Mark::Warn | Mark::Bad => Some("icons/circle-alert.svg"),
-            Mark::Busy => Some("icons/loader.svg"),
-            Mark::Off => Some("icons/minus.svg"),
+            Mark::None | Mark::Ok => None,
+            Mark::Warn | Mark::Bad => Some("!"),
+            Mark::Busy => Some("…"),
+            Mark::Off => Some("–"),
         }
+    }
+
+    fn icon(self) -> Option<&'static str> {
+        matches!(self, Mark::Ok).then_some("icons/check.svg")
     }
 }
 
@@ -147,8 +154,13 @@ impl RenderOnce for Chip {
                 this.child(
                     div()
                         .flex_shrink_0()
-                        .w(crate::theme::height::GLYPH)
+                        .size(crate::theme::height::GLYPH)
+                        .flex()
+                        .items_center()
+                        .justify_center()
                         .text_color(color)
+                        .text_size(crate::theme::size::MARK)
+                        .when_some(self.mark.glyph(), |this, glyph| this.child(glyph))
                         .when_some(self.mark.icon(), |this, path| {
                             this.child(Icon::empty().path(path).size(crate::theme::size::MARK))
                         }),
