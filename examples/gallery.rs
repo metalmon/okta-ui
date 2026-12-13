@@ -10,12 +10,13 @@
 //! Экраны переключаются рейкой — заодно проверяется её выбранное состояние.
 
 use gpui::{
-    div, prelude::FluentBuilder, px, size, App, AppContext, Context, Entity, IntoElement,
-    ParentElement, Render, Styled, Window, WindowOptions,
+    div, prelude::FluentBuilder, px, size, App, AppContext, Context, Entity, InteractiveElement,
+    IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled, Window, WindowOptions,
 };
 use gpui_component::{
     h_flex,
     sidebar::{Sidebar, SidebarGroup, SidebarMenu, SidebarMenuItem},
+    collapsible::Collapsible,
     v_flex, ActiveTheme, Icon, Root, Sizable, TitleBar,
 };
 use okta_ui::{theme, Block, Chip, IconButton, Mark, Row, Rows, Shell};
@@ -133,6 +134,9 @@ impl Render for Chrome {
 
 struct Work {
     current: Entity<Current>,
+    /// Раскрыто ли «Дополнительно». Открытость держит вызывающий: органы
+    /// набора управляемые, своего состояния у них нет.
+    more_open: bool,
 }
 
 impl Work {
@@ -152,7 +156,7 @@ impl Render for Work {
         match self.current.read(cx).0 {
             Screen::Lists => lists(cx).into_any_element(),
             Screen::Progress => progress(cx).into_any_element(),
-            Screen::Forms => forms(cx).into_any_element(),
+            Screen::Forms => self.forms(cx).into_any_element(),
             Screen::Panel => v_flex()
                 .pt_4()
                 .child(
@@ -394,9 +398,12 @@ fn progress(cx: &App) -> impl IntoElement {
         )
 }
 
+impl Work {
+
 /// Экран «Формы»: поля, выбор, переключатель рода, свёрнутое, файл.
-fn forms(cx: &App) -> impl IntoElement {
+fn forms(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let t = cx.theme();
+    let open = self.more_open;
     let field = |value: &str, mono: bool| {
         div()
             .flex_1()
@@ -496,20 +503,62 @@ fn forms(cx: &App) -> impl IntoElement {
                         .child("mount error(112): Host is down"),
                 ),
         )
-        .child(Work::label("Свёрнутое «Дополнительно»", cx))
+        .child(Work::label("Дополнительно: раскрывается по-настоящему", cx))
         .child(
-            h_flex()
-                .w_full()
-                .pt(px(4.))
-                .border_t_1()
-                .border_color(t.border.opacity(0.6))
-                .gap_2()
-                .items_center()
-                .py_2()
-                .text_color(t.muted_foreground)
-                .child(Icon::empty().path("icons/chevron-right.svg").size(px(14.)))
-                .child(div().text_size(theme::size::NOTE).child("Дополнительно")),
+            Collapsible::new()
+                .open(open)
+                .motion_id("more")
+                // Открывашка своя, по чертежу: строка со стрелкой, без
+                // карточки и без подложки. Движение — органа набора.
+                .child(
+                    h_flex()
+                        .id("more-toggle")
+                        .w_full()
+                        .py_2()
+                        .gap_2()
+                        .items_center()
+                        .cursor_pointer()
+                        .border_t_1()
+                        .border_color(t.border.opacity(0.6))
+                        .text_color(t.muted_foreground)
+                        .hover(|s| s.text_color(t.foreground))
+                        .child(
+                            Icon::empty()
+                                .path(if open {
+                                    "icons/chevron-down.svg"
+                                } else {
+                                    "icons/chevron-right.svg"
+                                })
+                                .size(px(14.)),
+                        )
+                        .child(div().text_size(theme::size::NOTE).child("Дополнительно"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.more_open = !this.more_open;
+                            cx.notify();
+                        })),
+                )
+                .content(
+                    v_flex()
+                        .gap_2()
+                        .pb_2()
+                        .child(
+                            div()
+                                .text_size(theme::size::LABEL)
+                                .text_color(t.muted_foreground)
+                                .child("Версия SMB"),
+                        )
+                        .child(field("3.1.1 — по умолчанию", false))
+                        .child(
+                            div()
+                                .text_size(theme::size::LABEL)
+                                .text_color(t.muted_foreground)
+                                .child("Кодировка имён"),
+                        )
+                        .child(field("utf8 — по умолчанию", false)),
+                ),
         )
+}
+
 }
 
 impl Render for Gallery {
@@ -539,6 +588,7 @@ fn main() {
             });
             let work = cx.new(|_| Work {
                 current: current.clone(),
+                more_open: false,
             });
             let chrome = cx.new(|_| Chrome);
 
