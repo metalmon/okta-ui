@@ -78,6 +78,7 @@ pub fn install(cx: &mut App) -> Result<(), String> {
         t.mono_font_family = MONO.into();
         t.font_size = px(14.);
         t.mono_font_size = px(12.5);
+        t.focus_ring = false;
         t.radius = px(4.);
         t.radius_lg = px(8.);
 
@@ -110,10 +111,15 @@ pub fn install(cx: &mut App) -> Result<(), String> {
         k.danger = c(BAD);
         k.info = c(BUSY);
 
-        // Своего свечения у набора нет: его рамка в два пикселя вокруг
-        // выпадающего списка — чужая в тихом окне. Фокус у нас говорит
-        // волосяной рамкой у кнопок и подчёркиванием у полей.
-        k.ring = gpui::transparent_white();
+        // Фокус у нас говорит рамкой, а не свечением. У набора на это есть
+        // свой выключатель: с `focus_ring = false` он не рисует нимб вокруг
+        // органа, а подкрашивает его собственную рамку тем же `ring`.
+        //
+        // Класть в `ring` прозрачное нельзя: рамку он красит как
+        // `ring.alpha(0.5)`, то есть **переписывает** прозрачность. Прозрачно-
+        // белое становилось белым наполовину — тем самым свечением, от
+        // которого уходили.
+        k.ring = c(RING);
         k.primary = c(PRIMARY);
         k.primary_foreground = c(CARD);
         k.primary_hover = c(FG);
