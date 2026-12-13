@@ -250,7 +250,9 @@ fn progress(cx: &App) -> impl IntoElement {
             .w_full()
             .gap(px(13.))
             .py(px(13.))
-            .items_start()
+            // Номер по центру обеих строк: по верхней он висит и тянет
+            // взгляд вверх, мимо подписи, ради которой шаг и читают.
+            .items_center()
             .border_b_1()
             .border_color(t.border.opacity(0.6))
             .child(
@@ -298,11 +300,19 @@ fn progress(cx: &App) -> impl IntoElement {
     let bar = |share: f32| {
         div()
             .w_full()
-            .h(px(6.))
-            .rounded(px(3.))
+            // Тоньше чертёжных шести: сплошная заливка в шесть пикселей
+            // читается грубо и перебивает собой строки вокруг.
+            .h(px(4.))
+            .rounded(px(2.))
             .bg(t.muted)
             .overflow_hidden()
-            .child(div().h_full().w(gpui::relative(share)).bg(t.primary))
+            .child(
+                div()
+                    .h_full()
+                    .w(gpui::relative(share))
+                    .rounded(px(2.))
+                    .bg(t.foreground.opacity(0.7)),
+            )
     };
     let log_line = |time: &str, mark: &str, text: &str, color| {
         h_flex()
