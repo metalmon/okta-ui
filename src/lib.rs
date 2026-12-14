@@ -77,22 +77,26 @@
 //! ничего о них не знает.
 
 mod block;
+mod flow;
 mod button;
 mod chip;
 mod icon_button;
 mod menu;
 mod panel;
 mod rows;
+mod tree;
 mod shell;
 pub mod theme;
 
 pub use block::Block;
+pub use flow::Flow;
 pub use button::{Button, Kind as ButtonKind};
 pub use chip::{Chip, Mark};
 pub use icon_button::IconButton;
 pub use menu::Menu;
 pub use panel::Panel;
 pub use rows::{Row, Rows};
+pub use tree::{Leaf, Srv};
 pub use shell::{
     layout, min_window, rail_fits, Layout, Shell, FLOOR, FOOT_HEIGHT, MIN_WINDOW, RAIL, RAIL_MIN,
 };

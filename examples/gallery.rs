@@ -40,15 +40,17 @@ enum Screen {
     Lists,
     Progress,
     Forms,
+    Tree,
     Panel,
 }
 
 impl Screen {
-    fn all() -> [(Screen, &'static str, &'static str); 4] {
+    fn all() -> [(Screen, &'static str, &'static str); 5] {
         [
             (Screen::Lists, "Перечни", "icons/list.svg"),
             (Screen::Progress, "Ход работы", "icons/activity.svg"),
             (Screen::Forms, "Формы", "icons/square-pen.svg"),
+            (Screen::Tree, "Дерево и доступ", "icons/folder-tree.svg"),
             (Screen::Panel, "Панель", "icons/panel-right.svg"),
         ]
     }
@@ -411,6 +413,8 @@ struct Work {
     more_open: bool,
     /// Какая доля переключателя выбрана.
     rod: usize,
+    /// Раскрыт ли узел дерева. Держит вызывающий — орган своего не помнит.
+    srv_open: bool,
     keytab: Entity<InputState>,
     mount: Entity<InputState>,
     smb: Entity<InputState>,
@@ -424,6 +428,7 @@ impl Render for Work {
             Screen::Lists => lists(cx).into_any_element(),
             Screen::Progress => progress(cx).into_any_element(),
             Screen::Forms => self.forms(window, cx).into_any_element(),
+            Screen::Tree => self.tree_screen(cx).into_any_element(),
             Screen::Panel => self.panel_screen(cx).into_any_element(),
         }
     }
@@ -780,6 +785,61 @@ impl Work {
             )
     }
 
+    /// Экран «Дерево и доступ»: узел с листьями и цепочка доступа.
+    fn tree_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let open = self.srv_open;
+        v_flex()
+            .pb(px(24.))
+            .child(label("Дерево: узел раскрывается, лист открывает панель", cx))
+            .child(
+                v_flex()
+                    .child(
+                        okta_ui::Srv::new("srv-otk", "Документы ОТК")
+                            .note("glossa-docs-otk · 9801 · 12 корпусов")
+                            .open(open)
+                            .on_toggle(cx.listener(|this, _, _, cx| {
+                                this.srv_open = !this.srv_open;
+                                cx.notify();
+                            }))
+                            .child(
+                                okta_ui::Leaf::new("l1", "Договоры")
+                                    .note(r"\\fs01\otk\dogovory")
+                                    .value("4 812")
+                                    .current(true),
+                            )
+                            .child(
+                                okta_ui::Leaf::new("l2", "Акты")
+                                    .note(r"\\fs01\otk\akty")
+                                    .value("2 140"),
+                            )
+                            .child(
+                                okta_ui::Leaf::new("l3", "Чертежи")
+                                    .note(r"D:\ОТК\Чертежи")
+                                    .value("5 456"),
+                            ),
+                    )
+                    .child(
+                        okta_ui::Srv::new("srv-buh", "Бухгалтерия")
+                            .note("glossa-docs-buh · 9802 · 3 корпуса")
+                            .on_toggle(|_, _, _| {}),
+                    ),
+            )
+            .child(label("Цепочка доступа: кто это увидит", cx))
+            .child(
+                okta_ui::Flow::new()
+                    .link("Папка на файловом сервере", Some(r"\\fs03\proekty"), true)
+                    .step(
+                        "↓",
+                        "Служба читает её под учётной записью idx-svc@EXAMPLE.TEST. Что доступно этой записи, то и попадёт в поиск: запись с доступом ко всем папкам сервера отдаст в поиск всё.",
+                    )
+                    .link(
+                        "Службы поиска ещё нет",
+                        Some("папка добавляется без корпуса"),
+                        false,
+                    ),
+            )
+    }
+
     /// Экран «Панель»: открывает настоящую панель справа.
     fn panel_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let open = self.open.read(cx).0;
@@ -896,6 +956,7 @@ fn main() {
                     open: open.clone(),
                     more_open: false,
                     rod: 0,
+                    srv_open: true,
                     keytab: cx.new(|cx| InputState::new(window, cx).default_value(KEYTAB)),
                     mount: cx.new(|cx| InputState::new(window, cx).default_value("/mnt/proekty")),
                     smb: cx.new(|cx| InputState::new(window, cx).default_value("3.1.1")),
