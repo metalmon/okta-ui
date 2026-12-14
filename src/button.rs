@@ -36,6 +36,7 @@ pub struct Button {
     label: SharedString,
     kind: Kind,
     fixed: bool,
+    enabled: bool,
     on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
 }
 
@@ -46,6 +47,7 @@ impl Button {
             label: label.into(),
             kind: Kind::Plain,
             fixed: false,
+            enabled: true,
             on_click: None,
         }
     }
@@ -58,6 +60,14 @@ impl Button {
     /// Кнопка подвала панели: постоянной ширины.
     pub fn foot(mut self) -> Self {
         self.fixed = true;
+        self
+    }
+
+    /// Можно ли нажать. Выключенная кнопка **остаётся на месте и остаётся
+    /// читаемой**: пропадающая кнопка — это дырка в раскладке, а причину,
+    /// почему нельзя, раздел говорит рядом словами.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
         self
     }
 
@@ -84,12 +94,13 @@ impl RenderOnce for Button {
             Kind::Danger => (t.danger, t.primary_foreground, None),
         };
 
+        let enabled = self.enabled;
         div()
             .id(self.id)
             // Нажимают и с клавиатуры. Рамка фокуса поверх своей: у кнопки с
             // заливкой своей рамки нет, и рисовать её только в фокусе значило
             // бы двигать кнопку на пиксель.
-            .tab_index(0)
+            .when(enabled, |this| this.tab_index(0))
             .border_1()
             .border_color(gpui::transparent_white())
             .focus(|s| s.border_color(crate::theme::ring()))
@@ -106,14 +117,17 @@ impl RenderOnce for Button {
             .flex()
             .items_center()
             .justify_center()
-            .cursor_pointer()
+            .when(enabled, |this| this.cursor_pointer())
             .bg(bg)
-            .text_color(fg)
+            // Выключенная читается как выключенная одним признаком — цветом
+            // надписи: двигать её, прятать или рисовать серым пятном значило
+            // бы менять раскладку от состояния.
+            .text_color(if enabled { fg } else { t.muted_foreground })
             .text_size(crate::theme::size::ITEM)
             .when_some(border, |this, color| this.border_color(color))
-            .hover(|s| s.opacity(0.9))
+            .when(enabled, |this| this.hover(|s| s.opacity(0.9)))
             .child(self.label)
-            .when_some(self.on_click, |this, handler| {
+            .when_some(self.on_click.filter(|_| enabled), |this, handler| {
                 this.on_click(move |event, window, cx| handler(event, window, cx))
             })
     }
