@@ -82,7 +82,7 @@ struct Group {
 pub struct Rail {
     groups: Vec<Group>,
     collapsed: bool,
-    head: Option<AnyElement>,
+    head: Option<RailItem>,
     foot: Option<AnyElement>,
 }
 
@@ -96,9 +96,10 @@ impl Rail {
         }
     }
 
-    /// Шапка: кнопка сворачивания. Стоит в том же столбце, что и значки.
-    pub fn head(mut self, head: impl IntoElement) -> Self {
-        self.head = Some(head.into_any_element());
+    /// Шапка: кнопка сворачивания. Берётся таким же рядом, что и раздел, —
+    /// тогда значок стоит в том же столбце не по счёту, а по устройству.
+    pub fn head(mut self, head: RailItem) -> Self {
+        self.head = Some(head);
         self
     }
 
@@ -132,9 +133,8 @@ impl RenderOnce for Rail {
                     h_flex()
                         .w_full()
                         .h(crate::theme::height::TITLE_BAR)
-                        .pl(px(INSET))
                         .items_center()
-                        .child(head),
+                        .child(row(head, collapsed, cx)),
                 )
             })
             .child(
@@ -167,44 +167,7 @@ impl RenderOnce for Rail {
                                     .child(g.name)
                                     .into_any_element()
                             })
-                            .children(g.items.into_iter().map(|item| {
-                                let active = item.active;
-                                h_flex()
-                                    .id(item.id)
-                                    .w_full()
-                                    .h(px(ROW))
-                                    .pl(px(INSET))
-                                    .pr(px(8.))
-                                    .gap(px(10.))
-                                    .items_center()
-                                    .rounded(t.radius)
-                                    .cursor_pointer()
-                                    .when(active, |this| this.bg(t.accent))
-                                    .when(!active, |this| this.hover(|s| s.bg(t.accent.opacity(0.5))))
-                                    .child(
-                                        Icon::empty()
-                                            .path(item.icon)
-                                            .size(px(17.))
-                                            .text_color(if active {
-                                                t.foreground
-                                            } else {
-                                                t.muted_foreground
-                                            }),
-                                    )
-                                    .when(!collapsed, |this| {
-                                        this.child(
-                                            div()
-                                                .flex_1()
-                                                .truncate()
-                                                .text_size(crate::theme::size::TITLE)
-                                                .text_color(t.foreground)
-                                                .child(item.label),
-                                        )
-                                    })
-                                    .when_some(item.on_click, |this, handler| {
-                                        this.on_click(move |e, window, cx| handler(e, window, cx))
-                                    })
-                            }))
+                            .children(g.items.into_iter().map(|item| row(item, collapsed, cx)))
                     })),
             )
             // Подвал прижат к низу распоркой выше, а не отступом: отступ
@@ -215,4 +178,46 @@ impl RenderOnce for Rail {
                 this.child(div().w_full().child(foot))
             })
     }
+}
+
+/// Один ряд рейки: значок слева, подпись справа.
+///
+/// Одно место на шапку и на разделы. Пока их было два, значок кнопки
+/// сворачивания стоял на своём отступе, а значки разделов на своём, и
+/// расхождение ловилось глазами.
+fn row(item: RailItem, collapsed: bool, cx: &App) -> impl IntoElement {
+    let t = cx.theme();
+    let active = item.active;
+
+    h_flex()
+        .id(item.id)
+        .w_full()
+        .h(px(ROW))
+        .pl(px(INSET))
+        .pr(px(8.))
+        .gap(px(10.))
+        .items_center()
+        .rounded(t.radius)
+        .cursor_pointer()
+        .when(active, |this| this.bg(t.accent))
+        .when(!active, |this| this.hover(|s| s.bg(t.accent.opacity(0.5))))
+        .child(
+            Icon::empty()
+                .path(item.icon)
+                .size(px(17.))
+                .text_color(if active { t.foreground } else { t.muted_foreground }),
+        )
+        .when(!collapsed, |this| {
+            this.child(
+                div()
+                    .flex_1()
+                    .truncate()
+                    .text_size(crate::theme::size::TITLE)
+                    .text_color(t.foreground)
+                    .child(item.label),
+            )
+        })
+        .when_some(item.on_click, |this, handler| {
+            this.on_click(move |e, window, cx| handler(e, window, cx))
+        })
 }
