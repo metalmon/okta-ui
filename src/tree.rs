@@ -74,6 +74,9 @@ impl RenderOnce for Srv {
         let t = cx.theme();
         let line = t.border.opacity(0.6);
         let open = self.open;
+        // Стрелка обещает, что нажатие что-то откроет. Узлу без обработчика
+        // обещать нечем, и стрелки у него нет — то же правило, что у чипа.
+        let acts = self.on_toggle.is_some();
 
         v_flex()
             .w_full()
@@ -91,19 +94,23 @@ impl RenderOnce for Srv {
                     .px(px(10.))
                     .py(px(8.))
                     .items_center()
-                    .cursor_pointer()
-                    .tab_index(0)
-                    .hover(|s| s.bg(t.list_hover))
-                    .focus(|s| s.bg(t.list_hover))
-                    .child(
-                        Icon::empty()
-                            .path(if open {
-                                "icons/chevron-down.svg"
-                            } else {
-                                "icons/chevron-right.svg"
-                            })
-                            .size(px(14.)),
-                    )
+                    .when(acts, |this| {
+                        this.cursor_pointer()
+                            .tab_index(0)
+                            .hover(|s| s.bg(t.list_hover))
+                            .focus(|s| s.bg(t.list_hover))
+                    })
+                    .when(acts, |this| {
+                        this.child(
+                            Icon::empty()
+                                .path(if open {
+                                    "icons/chevron-down.svg"
+                                } else {
+                                    "icons/chevron-right.svg"
+                                })
+                                .size(px(14.)),
+                        )
+                    })
                     .child(
                         v_flex()
                             .flex_1()
