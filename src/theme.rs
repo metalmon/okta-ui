@@ -67,7 +67,7 @@ pub fn install(cx: &mut App) -> Result<(), String> {
     let shrifty = cx
         .text_system()
         .add_fonts(vec![Cow::Borrowed(GOLOS), Cow::Borrowed(JETBRAINS)])
-        .map_err(|e| format!("шрифты не загружены, окно пойдёт системным: {e}"));
+        .map_err(|e| format!("шрифты не загружены, набор будет системным: {e}"));
 
     // Через `update`, а не `global_mut`: он же приводит в согласие смысловые
     // метки и основу набора (`sync_base`) и просит перерисовку. Мимо него
