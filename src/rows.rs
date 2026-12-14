@@ -138,6 +138,13 @@ impl RenderOnce for Rows {
 pub struct Key {
     what: SharedString,
     value: SharedString,
+    /// Можно ли забрать значение себе.
+    ///
+    /// Адрес, по которому к службе ходят клиенты, и токен человек не
+    /// перепечатывает глазами: он их переносит. Чертёж просит копирование у
+    /// каждого такого значения, и действие стоит **у значения**, а не внизу
+    /// панели — там его повторять незачем.
+    copy: bool,
 }
 
 impl Key {
@@ -145,7 +152,14 @@ impl Key {
         Self {
             what: what.into(),
             value: value.into(),
+            copy: false,
         }
+    }
+
+    /// Значение, которое переносят к себе: рядом встаёт кнопка копирования.
+    pub fn copyable(mut self) -> Self {
+        self.copy = true;
+        self
     }
 }
 
@@ -163,8 +177,20 @@ impl RenderOnce for Key {
                     .text_size(crate::theme::size::TITLE)
                     .font_weight(crate::theme::weight::NAME)
                     .text_color(cx.theme().foreground)
-                    .child(self.value),
+                    .child(self.value.clone()),
             )
+            .when(self.copy, |this| {
+                let value = self.value.clone();
+                this.child(
+                    crate::IconButton::bare("copy", "icons/copy.svg").on_click(
+                        move |_, _, cx: &mut App| {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                value.to_string(),
+                            ));
+                        },
+                    ),
+                )
+            })
     }
 }
 
