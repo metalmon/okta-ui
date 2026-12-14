@@ -27,10 +27,9 @@ pub struct Panel {
     title: SharedString,
     crumb: Option<SharedString>,
     action: Option<crate::Button>,
-    has_menu: bool,
+    menu: Option<crate::Menu>,
     on_close: Option<Handler>,
     on_back: Option<Handler>,
-    on_menu: Option<Handler>,
     children: Vec<AnyElement>,
 }
 
@@ -40,10 +39,9 @@ impl Panel {
             title: title.into(),
             crumb: None,
             action: None,
-            has_menu: false,
+            menu: None,
             on_close: None,
             on_back: None,
-            on_menu: None,
             children: Vec::new(),
         }
     }
@@ -60,10 +58,10 @@ impl Panel {
         self
     }
 
-    /// Показать троеточие. Только там, где меню действительно есть.
-    pub fn menu(mut self, handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
-        self.has_menu = true;
-        self.on_menu = Some(Rc::new(handler));
+    /// Меню по трём точкам. Пустое не показывается вовсе: кнопка без меню
+    /// обещает действия, которых нет.
+    pub fn menu(mut self, menu: crate::Menu) -> Self {
+        self.menu = (!menu.is_empty()).then_some(menu);
         self
     }
 
@@ -125,17 +123,7 @@ impl RenderOnce for Panel {
                                 )
                             }),
                     )
-                    .when(self.has_menu, |this| {
-                        let on_menu = self.on_menu.clone();
-                        this.child(
-                            crate::IconButton::bare("panel-menu", "icons/ellipsis-vertical.svg")
-                                .on_click(move |e, window, cx| {
-                                    if let Some(h) = &on_menu {
-                                        h(e, window, cx)
-                                    }
-                                }),
-                        )
-                    })
+                    .when_some(self.menu, |this, menu| this.child(menu))
                     .child({
                         let on_close = self.on_close.clone();
                         crate::IconButton::bare("panel-close", "icons/x.svg").on_click(

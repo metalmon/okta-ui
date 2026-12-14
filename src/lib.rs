@@ -80,6 +80,7 @@ mod block;
 mod button;
 mod chip;
 mod icon_button;
+mod menu;
 mod panel;
 mod rows;
 mod shell;
@@ -89,6 +90,7 @@ pub use block::Block;
 pub use button::{Button, Kind as ButtonKind};
 pub use chip::{Chip, Mark};
 pub use icon_button::IconButton;
+pub use menu::Menu;
 pub use panel::Panel;
 pub use rows::{Row, Rows};
 pub use shell::{

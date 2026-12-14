@@ -24,7 +24,21 @@ pub struct IconButton {
     size: Pixels,
     glyph: Pixels,
     enabled: bool,
+    /// Горит, пока открыто то, что эта кнопка открыла. Всплывашка набора
+    /// ставит это сама.
+    selected: bool,
     on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
+}
+
+impl gpui_component::Selectable for IconButton {
+    fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    fn is_selected(&self) -> bool {
+        self.selected
+    }
 }
 
 impl IconButton {
@@ -37,6 +51,7 @@ impl IconButton {
             size: px(33.),
             glyph: px(18.),
             enabled: true,
+            selected: false,
             on_click: None,
         }
     }
@@ -51,6 +66,7 @@ impl IconButton {
             size: crate::theme::height::GLYPH_BOX,
             glyph: px(15.),
             enabled: true,
+            selected: false,
             on_click: None,
         }
     }
@@ -86,6 +102,7 @@ impl RenderOnce for IconButton {
         let t = cx.theme();
         let bordered = self.bordered;
         let enabled = self.enabled;
+        let selected = self.selected;
 
         div()
             .id(self.id)
@@ -114,6 +131,9 @@ impl RenderOnce for IconButton {
             })
             .when(!bordered, |this| this.text_color(t.muted_foreground))
             .when(!bordered && enabled, |this| this.hover(|s| s.bg(t.accent)))
+            // Пока открыто то, что она открыла, кнопка остаётся нажатой:
+            // иначе непонятно, чьё это меню.
+            .when(selected, |this| this.bg(t.accent))
             // Недоступная уходит в цвет линии: видно, что место занято, и
             // видно, что нажимать нечего.
             .when(!enabled, |this| this.text_color(t.border))

@@ -312,7 +312,13 @@ impl Render for Side {
 
         okta_ui::Panel::new("Запуск шлюза")
             .crumb("служба хоста · voltd.service")
-            .menu(|_, _, _| {})
+            .menu(
+                okta_ui::Menu::new("panel-menu")
+                    .item("Опросить сейчас", |_, _| {})
+                    .item("Открыть журнал службы", |_, _| {})
+                    .line()
+                    .danger("Удалить сервер", |_, _| {}),
+            )
             .on_close(move |_, _, cx| on_close(cx))
             .on_back(move |_, _, cx| on_back(cx))
             .action(Button::new("run", "Запустить").primary().foot())
@@ -790,6 +796,13 @@ impl Work {
                     } else {
                         "Панель закрыта. На узком окне она ляжет поверх раздела, а не сожмёт его."
                     }),
+            )
+            .child(label("Меню по трём точкам: открывается, закрывается по щелчку мимо", cx))
+            .child(
+                okta_ui::Menu::new("work-menu")
+                    .item("Опросить сейчас", |_, _| {})
+                    .line()
+                    .danger("Удалить сервер", |_, _| {}),
             )
             .child(
                 Button::new("open-panel", if open { "Закрыть панель" } else { "Открыть панель" })
