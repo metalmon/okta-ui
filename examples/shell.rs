@@ -217,7 +217,12 @@ impl Render for Panel {
 
         okta_ui::Panel::new(self.open.clone())
             .crumb("служба хоста · voltd.service")
-            .menu(|_, _, _| {})
+            .menu(
+                okta_ui::Menu::new("panel-menu")
+                    .item("Опросить сейчас", |_, _| {})
+                    .line()
+                    .danger("Удалить сервер", |_, _| {}),
+            )
             .on_close(|_, _, _| {})
             .on_back(|_, _, _| {})
             .action(okta_ui::Button::new("do", "Запустить").primary().foot())

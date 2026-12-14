@@ -167,3 +167,12 @@ impl RenderOnce for Key {
             )
     }
 }
+
+impl Rows {
+    /// Строки из перечня. Самый частый случай: ряды рисуются по записям, а не
+    /// перечисляются рукой.
+    pub fn rows(mut self, rows: impl IntoIterator<Item = Row>) -> Self {
+        self.rows.extend(rows);
+        self
+    }
+}
