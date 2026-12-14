@@ -77,6 +77,8 @@
 //! ничего о них не знает.
 
 mod block;
+mod card;
+mod find;
 mod flow;
 mod button;
 mod chip;
@@ -85,18 +87,22 @@ mod menu;
 mod panel;
 mod rows;
 mod tree;
+mod who;
 mod shell;
 pub mod theme;
 
 pub use block::Block;
+pub use card::Card;
+pub use find::Find;
 pub use flow::Flow;
 pub use button::{Button, Kind as ButtonKind};
 pub use chip::{Chip, Mark};
 pub use icon_button::IconButton;
 pub use menu::Menu;
 pub use panel::Panel;
-pub use rows::{Row, Rows};
+pub use rows::{Key, Row, Rows};
 pub use tree::{Leaf, Srv};
+pub use who::Who;
 pub use shell::{
     layout, min_window, rail_fits, Layout, Shell, FLOOR, FOOT_HEIGHT, MIN_WINDOW, RAIL, RAIL_MIN,
 };

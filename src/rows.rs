@@ -124,3 +124,46 @@ impl RenderOnce for Rows {
             )
     }
 }
+
+/// Ключ: подпись и значение в одну строку.
+///
+/// В чертеже (`mock-ui.css`, `.key`) это отпечаток, срок, номер — то, что
+/// сверяют посимвольно и переписывают в другое место. Поэтому значение
+/// моноширинное, насыщеннее подписи и с разрядкой: в столбце из шестнадцати
+/// пар шестнадцатеричных цифр глаз иначе теряет место.
+///
+/// Отличается от [`Row`] тем, что не выравнивается по правому краю: это не
+/// столбец значений, а одна подпись под заголовком.
+#[derive(IntoElement)]
+pub struct Key {
+    what: SharedString,
+    value: SharedString,
+}
+
+impl Key {
+    pub fn new(what: impl Into<SharedString>, value: impl Into<SharedString>) -> Self {
+        Self {
+            what: what.into(),
+            value: value.into(),
+        }
+    }
+}
+
+impl RenderOnce for Key {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        h_flex()
+            .gap(px(8.))
+            .items_baseline()
+            .text_size(crate::theme::size::KV)
+            .text_color(cx.theme().muted_foreground)
+            .child(self.what)
+            .child(
+                div()
+                    .font_family(crate::theme::MONO)
+                    .text_size(crate::theme::size::TITLE)
+                    .font_weight(crate::theme::weight::NAME)
+                    .text_color(cx.theme().foreground)
+                    .child(self.value),
+            )
+    }
+}

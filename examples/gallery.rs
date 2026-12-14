@@ -41,16 +41,18 @@ enum Screen {
     Progress,
     Forms,
     Tree,
+    Entry,
     Panel,
 }
 
 impl Screen {
-    fn all() -> [(Screen, &'static str, &'static str); 5] {
+    fn all() -> [(Screen, &'static str, &'static str); 6] {
         [
             (Screen::Lists, "Перечни", "icons/list.svg"),
             (Screen::Progress, "Ход работы", "icons/activity.svg"),
             (Screen::Forms, "Формы", "icons/square-pen.svg"),
             (Screen::Tree, "Дерево и доступ", "icons/folder-tree.svg"),
+            (Screen::Entry, "Вход", "icons/log-in.svg"),
             (Screen::Panel, "Панель", "icons/panel-right.svg"),
         ]
     }
@@ -184,21 +186,32 @@ impl Render for Rail {
         Sidebar::new("rail")
             .collapsible(true)
             .collapsed(collapsed)
+            // Внизу рейки — «кто и где»: по нему переключают площадку, и он
+            // же отвечает на вопрос «куда я сейчас смотрю». Список площадок —
+            // то же меню, что по трём точкам, только с отметкой выбранного и
+            // всплывает вверх: вниз ему некуда.
             .footer(
-                h_flex()
-                    .w_full()
-                    // Подвал рейки у набора отбит снизу на 12 (`pb_3`), и наш
-                    // ряд в полную высоту вставал на 12 выше общего низа.
-                    // Вычитаем отбивку с обеих сторон — значок садится на тот
-                    // же горизонт, что подпись раздела.
-                    .h(px(okta_ui::FOOT_HEIGHT - 24.))
-                    .px_2()
-                    .gap_2()
-                    .items_center()
-                    .child(Icon::empty().path("icons/server.svg").size(px(14.)))
-                    .when(!collapsed, |this| {
-                        this.child(div().flex_1().text_size(theme::size::TITLE).child("галерея"))
-                    }),
+                div().w_full().child(
+                    okta_ui::Menu::new("sites")
+                        .up()
+                        .width(px(236.))
+                        .trigger(
+                            okta_ui::Who::new("who", "backend.srv.example.test")
+                                .note("срез на 14:32")
+                                .icon("icons/server.svg"),
+                        )
+                        // Состав по чертежу (`mock-rail.html`, `.sites`):
+                        // площадки, черта, подробности и добавление. Отключения
+                        // в самом переключателе нет нарочно — рука уже в
+                        // движении, и разрушительное действие тут не место;
+                        // оно живёт в подробностях площадки.
+                        .choice("backend.srv.example.test", true, |_, _| {})
+                        .choice("pilot-28.example.test", false, |_, _| {})
+                        .choice("home-gpu.example.test", false, |_, _| {})
+                        .line()
+                        .item("Подробности площадки", |_, _| {})
+                        .item("Добавить площадку…", |_, _| {}),
+                ),
             )
             .child(
                 SidebarGroup::new("Органы").child(SidebarMenu::new().children(
@@ -370,6 +383,14 @@ fn field(state: &Entity<InputState>, mono: bool, window: &Window, cx: &App) -> i
         .child(Input::new(state).focus_bordered(false))
 }
 
+/// Подпись поля внутри листа: без отбивки сверху — её даёт сам лист.
+fn label_plain(text: &str, cx: &App) -> impl IntoElement {
+    div()
+        .text_size(theme::size::LABEL)
+        .text_color(cx.theme().muted_foreground)
+        .child(text.to_string())
+}
+
 /// Знак состояния в своей коробке — тот же, что отметка чипа.
 ///
 /// Цветных кружков в окне нет: состояние говорит знаком и словом, цвет только
@@ -415,6 +436,9 @@ struct Work {
     rod: usize,
     /// Раскрыт ли узел дерева. Держит вызывающий — орган своего не помнит.
     srv_open: bool,
+    find: Entity<InputState>,
+    host: Entity<InputState>,
+    user: Entity<InputState>,
     keytab: Entity<InputState>,
     mount: Entity<InputState>,
     smb: Entity<InputState>,
@@ -429,6 +453,7 @@ impl Render for Work {
             Screen::Progress => progress(cx).into_any_element(),
             Screen::Forms => self.forms(window, cx).into_any_element(),
             Screen::Tree => self.tree_screen(cx).into_any_element(),
+            Screen::Entry => self.entry_screen(window, cx).into_any_element(),
             Screen::Panel => self.panel_screen(cx).into_any_element(),
         }
     }
@@ -840,6 +865,38 @@ impl Work {
             )
     }
 
+    /// Экран «Вход»: лист по центру, поиск и ключ.
+    fn entry_screen(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        v_flex()
+            .pb(px(24.))
+            .child(label("Поиск: сужает то, что уже на экране", cx))
+            .child(okta_ui::Find::new(&self.find))
+            .child(label("Ключ: его сверяют посимвольно", cx))
+            .child(okta_ui::Key::new("Отпечаток корня", "3f:a1:9c:2e:77:0b"))
+            .child(label("Лист входа: окно без рейки и без панели", cx))
+            .child(
+                div()
+                    .w_full()
+                    .h(px(420.))
+                    .border_1()
+                    .border_color(cx.theme().border.opacity(0.6))
+                    .rounded(cx.theme().radius)
+                    .flex()
+                    .child(
+                        okta_ui::Card::new("Подключение к машине")
+                            .crumb("ssh на машину с установленным Вольтом")
+                            .child(label_plain("Адрес", cx))
+                            .child(field(&self.host, true, window, cx))
+                            .child(label_plain("Учётная запись", cx))
+                            .child(field(&self.user, false, window, cx))
+                            // Второй вход, а не отказ: окно проходится
+                            // целиком на образцах, без машины.
+                            .second(Button::new("demo", "Посмотреть на образцах"))
+                            .action(Button::new("connect", "Подключиться").primary()),
+                    ),
+            )
+    }
+
     /// Экран «Панель»: открывает настоящую панель справа.
     fn panel_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let open = self.open.read(cx).0;
@@ -957,6 +1014,13 @@ fn main() {
                     more_open: false,
                     rod: 0,
                     srv_open: true,
+                    find: cx.new(|cx| {
+                        InputState::new(window, cx).placeholder("Имя или путь")
+                    }),
+                    host: cx.new(|cx| {
+                        InputState::new(window, cx).default_value("srv-01.example.test")
+                    }),
+                    user: cx.new(|cx| InputState::new(window, cx).default_value("administrator")),
                     keytab: cx.new(|cx| InputState::new(window, cx).default_value(KEYTAB)),
                     mount: cx.new(|cx| InputState::new(window, cx).default_value("/mnt/proekty")),
                     smb: cx.new(|cx| InputState::new(window, cx).default_value("3.1.1")),

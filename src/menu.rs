@@ -27,26 +27,99 @@ enum Item {
     Act {
         label: SharedString,
         danger: bool,
+        /// Нынешний выбор: отмечается галочкой справа.
+        current: bool,
         on_click: Act,
     },
     /// Волосяная линия между родами действий.
     Line,
 }
 
+/// Куда всплывать. Меню по трём точкам раскрывается вниз, список площадок
+/// внизу рейки — вверх: иначе он уйдёт за край окна.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Down,
+    Up,
+}
+
+/// Спуск по умолчанию — троеточие; но меню открывает и ряд «кто и где», и
+/// любая другая кнопка, поэтому спуск — это род.
 #[derive(IntoElement)]
-pub struct Menu {
+pub struct Menu<T = crate::IconButton>
+where
+    T: gpui_component::Selectable + IntoElement + 'static,
+{
     id: ElementId,
     /// Под счётчиком ссылок: содержимое всплывашки строится заново на каждом
     /// кадре, пока она открыта, а замыкание набора — `Fn`, не `FnOnce`.
     items: Rc<Vec<Item>>,
+    side: Side,
+    trigger: T,
+    width: Option<gpui::Pixels>,
 }
 
-impl Menu {
+impl Menu<crate::IconButton> {
     pub fn new(id: impl Into<ElementId>) -> Self {
+        let id = id.into();
+        let trigger =
+            crate::IconButton::bare((id.clone(), "dots"), "icons/ellipsis-vertical.svg");
         Self {
-            id: id.into(),
+            id,
             items: Rc::new(Vec::new()),
+            side: Side::Down,
+            trigger,
+            width: None,
         }
+    }
+}
+
+impl<T> Menu<T>
+where
+    T: gpui_component::Selectable + IntoElement + 'static,
+{
+    /// Всплывать вверх: так открывается список площадок внизу рейки.
+    pub fn up(mut self) -> Self {
+        self.side = Side::Up;
+        self
+    }
+
+    /// Свой спуск вместо троеточия: ряд, кнопка, что угодно, что умеет
+    /// показать себя нажатым, пока открыто то, что оно открыло.
+    pub fn trigger<U>(self, trigger: U) -> Menu<U>
+    where
+        U: gpui_component::Selectable + IntoElement + 'static,
+    {
+        Menu {
+            id: self.id,
+            items: self.items,
+            side: self.side,
+            trigger,
+            width: self.width,
+        }
+    }
+
+    /// Своя ширина. По умолчанию чертёжные 214.
+    pub fn width(mut self, width: gpui::Pixels) -> Self {
+        self.width = Some(width);
+        self
+    }
+
+    /// Выбор: пункт с отметкой у нынешнего. Так устроен список площадок —
+    /// он не делает, а переключает, и человек должен видеть, где он сейчас.
+    pub fn choice(
+        mut self,
+        label: impl Into<SharedString>,
+        current: bool,
+        on_click: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        Rc::make_mut(&mut self.items).push(Item::Act {
+            label: label.into(),
+            danger: false,
+            current,
+            on_click: Rc::new(on_click),
+        });
+        self
     }
 
     pub fn item(
@@ -57,6 +130,7 @@ impl Menu {
         Rc::make_mut(&mut self.items).push(Item::Act {
             label: label.into(),
             danger: false,
+            current: false,
             on_click: Rc::new(on_click),
         });
         self
@@ -71,6 +145,7 @@ impl Menu {
         Rc::make_mut(&mut self.items).push(Item::Act {
             label: label.into(),
             danger: true,
+            current: false,
             on_click: Rc::new(on_click),
         });
         self
@@ -86,19 +161,25 @@ impl Menu {
     }
 }
 
-impl RenderOnce for Menu {
+impl<T> RenderOnce for Menu<T>
+where
+    T: gpui_component::Selectable + IntoElement + 'static,
+{
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let items = self.items.clone();
+        let width = self.width.unwrap_or(px(214.));
+        let trigger = self.trigger;
 
-        Popover::new(self.id.clone())
-            .trigger(crate::IconButton::bare(
-                (self.id, "dots"),
-                "icons/ellipsis-vertical.svg",
-            ))
+        Popover::new(self.id)
+            .anchor(match self.side {
+                Side::Down => gpui::Anchor::TopLeft,
+                Side::Up => gpui::Anchor::BottomLeft,
+            })
+            .trigger(trigger)
             .content(move |_, _, cx| {
                 let t = cx.theme();
                 let line = t.border;
-                v_flex().min_w(px(214.)).p(px(5.)).gap(px(1.)).children(
+                v_flex().min_w(width).p(px(5.)).gap(px(1.)).children(
                     items.iter().enumerate().map(|(i, item)| match item {
                         Item::Line => div()
                             .my(px(4.))
@@ -109,6 +190,7 @@ impl RenderOnce for Menu {
                         Item::Act {
                             label,
                             danger,
+                            current,
                             on_click,
                         } => {
                             let on_click = on_click.clone();
@@ -136,7 +218,20 @@ impl RenderOnce for Menu {
                                         s.bg(t.accent)
                                     }
                                 })
-                                .child(label.clone())
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(div().flex_1().child(label.clone()))
+                                // Галочка у нынешнего выбора — та же, что у
+                                // отметки чипа: один знак на всё окно.
+                                .when(*current, |this| {
+                                    this.child(
+                                        gpui_component::Icon::empty()
+                                            .path("icons/check.svg")
+                                            .size(crate::theme::size::MARK)
+                                            .text_color(t.success),
+                                    )
+                                })
                                 // Нажали — делаем и закрываем. Меню, которое
                                 // осталось открытым после действия, заставляет
                                 // гадать, случилось ли оно.
