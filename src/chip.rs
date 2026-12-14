@@ -16,7 +16,7 @@ use gpui_component::{h_flex, v_flex, ActiveTheme, Icon};
 use std::rc::Rc;
 
 /// Знак слева. Без отметки — обычная запись, перечисление.
-#[derive(Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
     #[default]
     None,
