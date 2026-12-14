@@ -25,7 +25,7 @@ pub struct Who {
     name: SharedString,
     note: Option<SharedString>,
     icon: Option<SharedString>,
-    on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
+    on_click: Option<crate::Handler>,
 }
 
 impl gpui_component::Selectable for Who {

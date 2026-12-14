@@ -27,7 +27,7 @@ pub struct IconButton {
     /// Горит, пока открыто то, что эта кнопка открыла. Всплывашка набора
     /// ставит это сама.
     selected: bool,
-    on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
+    on_click: Option<crate::Handler>,
 }
 
 impl gpui_component::Selectable for IconButton {

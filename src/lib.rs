@@ -76,6 +76,13 @@
 //! Поэтому [`Shell`] состояния не держит: он раскладывает чужие виды и сам
 //! ничего о них не знает.
 
+/// Обработчик нажатия — один тип на все органы ящика.
+///
+/// Писался длинной строкой в каждом: `Option<Rc<dyn Fn(&ClickEvent, &mut
+/// Window, &mut App)>>`. Имя короче и читается, а менять его теперь надо в
+/// одном месте.
+pub type Handler = std::rc::Rc<dyn Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App)>;
+
 mod block;
 mod card;
 mod find;

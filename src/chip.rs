@@ -73,7 +73,7 @@ pub struct Chip {
     note: Option<SharedString>,
     chevron: bool,
     current: bool,
-    on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
+    on_click: Option<crate::Handler>,
 }
 
 impl Chip {

@@ -37,7 +37,7 @@ pub struct Button {
     kind: Kind,
     fixed: bool,
     enabled: bool,
-    on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
+    on_click: Option<crate::Handler>,
 }
 
 impl Button {
