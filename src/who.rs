@@ -25,6 +25,9 @@ pub struct Who {
     name: SharedString,
     note: Option<SharedString>,
     icon: Option<SharedString>,
+    /// Рейка свёрнута: от ряда остаётся один значок, и стоит он по той же
+    /// вертикали, что значки разделов.
+    collapsed: bool,
     on_click: Option<crate::Handler>,
 }
 
@@ -47,8 +50,15 @@ impl Who {
             name: name.into(),
             note: None,
             icon: None,
+            collapsed: false,
             on_click: None,
         }
+    }
+
+    /// Рейка свёрнута.
+    pub fn collapsed(mut self, collapsed: bool) -> Self {
+        self.collapsed = collapsed;
+        self
     }
 
     /// Вторая строка: время среза или род подключения.
@@ -86,9 +96,11 @@ impl RenderOnce for Who {
             .items_center()
             .border_t_1()
             .border_color(t.border)
-            // Поля по чертежу: 11 сверху и снизу, 16 по бокам.
+            // Поля по чертежу: 11 сверху и снизу. По бокам — столько же,
+            // сколько у значков разделов: в свёрнутой рейке всё стоит на
+            // одной вертикали, и ряд площадки не исключение.
             .py(px(11.))
-            .px(px(16.))
+            .px(px(11.))
             .cursor_pointer()
             .tab_index(0)
             .hover(|s| s.bg(t.muted))
@@ -98,11 +110,12 @@ impl RenderOnce for Who {
                 this.child(
                     Icon::empty()
                         .path(path)
-                        .size(px(15.))
+                        .size(px(17.))
                         .text_color(t.muted_foreground),
                 )
             })
-            .child(
+            .when(self.collapsed, |this| this.justify_center())
+            .when(!self.collapsed, |this| this.child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
@@ -122,13 +135,17 @@ impl RenderOnce for Who {
                                 .child(note),
                         )
                     }),
-            )
-            .child(
-                Icon::empty()
-                    .path("icons/chevron-right.svg")
-                    .size(px(15.))
-                    .text_color(t.muted_foreground),
-            )
+            ))
+            // Стрелка — обещание всплывашки, и в свёрнутой рейке ей негде
+            // стоять: там один значок во всю ширину.
+            .when(!self.collapsed, |this| {
+                this.child(
+                    Icon::empty()
+                        .path("icons/chevron-right.svg")
+                        .size(px(15.))
+                        .text_color(t.muted_foreground),
+                )
+            })
             .when_some(self.on_click, |this, handler| {
                 this.on_click(move |e, window, cx| handler(e, window, cx))
             })
