@@ -466,18 +466,18 @@ fn lists(cx: &App) -> impl IntoElement {
         .child(label("Чип: отметки", cx))
         .child(
             Block::bare()
-                .child(Chip::new("c1", "Сделано").mark(Mark::Ok).note("шлюз на хосте · 5 контейнеров").chevron(true))
-                .child(Chip::new("c2", "Разошлось").mark(Mark::Warn).note("было volt-01, стало srv.example.test").chevron(true))
-                .child(Chip::new("c3", "Сломано").mark(Mark::Bad).note("не отвечает на 8443").chevron(true))
-                .child(Chip::new("c4", "Идёт работа").mark(Mark::Busy).note("загружено 3 образа из 5").chevron(true))
-                .child(Chip::new("c5", "Неприменимо").mark(Mark::Off).note("только для машины с Linux").chevron(true)),
+                .child(Chip::new("c1", "Сделано").mark(Mark::Ok).note("шлюз на хосте · 5 контейнеров").chevron(true).on_click(|_, _, _| {}))
+                .child(Chip::new("c2", "Разошлось").mark(Mark::Warn).note("было volt-01, стало srv.example.test").chevron(true).on_click(|_, _, _| {}))
+                .child(Chip::new("c3", "Сломано").mark(Mark::Bad).note("не отвечает на 8443").chevron(true).on_click(|_, _, _| {}))
+                .child(Chip::new("c4", "Идёт работа").mark(Mark::Busy).note("загружено 3 образа из 5").chevron(true).on_click(|_, _, _| {}))
+                .child(Chip::new("c5", "Неприменимо").mark(Mark::Off).note("только для машины с Linux").chevron(true).on_click(|_, _, _| {})),
         )
         .child(label("Чип: без отметки, без стрелки, выбранный", cx))
         .child(
             Block::bare()
-                .child(Chip::new("c6", "Запись без отметки").note("перечисление, а не приговор").chevron(true))
+                .child(Chip::new("c6", "Запись без отметки").note("перечисление, а не приговор").chevron(true).on_click(|_, _, _| {}))
                 .child(Chip::new("c7", "Без стрелки").mark(Mark::Ok).note("панели у этой записи нет"))
-                .child(Chip::new("c8", "Выбранный").mark(Mark::Ok).note("его панель открыта справа").chevron(true).current(true)),
+                .child(Chip::new("c8", "Выбранный").mark(Mark::Ok).note("его панель открыта справа").chevron(true).on_click(|_, _, _| {}).current(true)),
         )
         .child(label("Плотные строки: их читают, а не нажимают", cx))
         .child(

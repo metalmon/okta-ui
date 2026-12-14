@@ -101,6 +101,10 @@ impl Chip {
     }
 
     /// Стрелка ставится там, где чип открывает панель, и только там.
+    ///
+    /// Просить её мало: у чипа, который не нажимают, стрелки не будет, даже
+    /// если позвать этот отвес. Стрелка — обещание панели, и давать его там,
+    /// где нажимать нечего, значит врать жестом.
     pub fn chevron(mut self, chevron: bool) -> Self {
         self.chevron = chevron;
         self
@@ -194,7 +198,8 @@ impl RenderOnce for Chip {
                         )
                     }),
             )
-            .when(self.chevron, |this| {
+            // Стрелка только у нажимаемого: см. [`Chip::chevron`].
+            .when(self.chevron && clickable, |this| {
                 this.child(
                     div()
                         .flex_shrink_0()
