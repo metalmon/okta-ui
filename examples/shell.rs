@@ -22,7 +22,7 @@ use gpui::{
 use gpui_component::{
     h_flex,
     sidebar::{Sidebar, SidebarGroup, SidebarMenu, SidebarMenuItem},
-    v_flex, ActiveTheme, Icon, Root, Sizable, TitleBar,
+    v_flex, ActiveTheme, Icon, Root, TitleBar,
 };
 use okta_ui::{Block, Chip, IconButton, Mark, Shell};
 
@@ -283,7 +283,7 @@ impl Render for Demo {
 struct Head;
 
 impl Render for Head {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         h_flex()
             .w_full()
             .py_4()
