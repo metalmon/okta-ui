@@ -5,9 +5,10 @@
 //! подключения обходится без рейки, и обоим хватает того же строя.
 
 use gpui::{
-    div, prelude::FluentBuilder, px, AnyView, App, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, StyleRefinement, Styled, Window,
+    div, ease_out_quint, prelude::FluentBuilder, px, Animation, AnimationExt, AnyView, App,
+    InteractiveElement, IntoElement, ParentElement, RenderOnce, StyleRefinement, Styled, Window,
 };
+use std::time::Duration;
 use gpui_component::{h_flex, scroll::ScrollableElement, v_flex, ActiveTheme};
 
 /// Рейка: выверено по отрисовке, в спеке то же число.
@@ -419,7 +420,6 @@ impl RenderOnce for Shell {
                             .flex_1()
                             .min_w(px(FLOOR))
                             .h_full()
-                            .when(r.reserve > 0., |this| this.pr(px(r.reserve)))
                             .child(
                                 v_flex()
                                     .w_full()
@@ -486,6 +486,30 @@ impl RenderOnce for Shell {
                             )
                             .when_some(self.menu, |this, menu| {
                                 this.child(div().absolute().top_0().right_0().child(menu))
+                            })
+                            // Место под панель середина отдаёт не разом, а тем
+                            // же движением, что и сама панель: колонка стоит
+                            // по центру свободного места, и мгновенный отъём
+                            // 424 px сдвигал бы её на 212 одним кадром.
+                            //
+                            // Кривая и длительность те же, что у панели, и
+                            // начинаются оба в одном кадре — поэтому идут
+                            // вместе без общего состояния. Закрывается всё
+                            // разом: обратного движения у исчезающего органа
+                            // нет, и оба возвращаются одним кадром.
+                            .map(|column| {
+                                let reserve = r.reserve;
+                                if reserve <= 0. {
+                                    return column.into_any_element();
+                                }
+                                column
+                                    .with_animation(
+                                        "work-shift",
+                                        Animation::new(Duration::from_millis(180))
+                                            .with_easing(ease_out_quint()),
+                                        move |this, delta| this.pr(px(reserve * delta)),
+                                    )
+                                    .into_any_element()
                             }),
                     )
                     .when_some(self.panel, |this, panel| {
@@ -510,7 +534,28 @@ impl RenderOnce for Shell {
                                 // текст под ней выглядит сломанным, а не
                                 // закрытым.
                                 .when(floats, |this| this.shadow_lg())
-                                .child(panel.cached(column(panel_w))),
+                                .child(panel.cached(column(panel_w)))
+                                // Выход панели: выезжает из-за правого края и
+                                // проявляется. Появись она разом — человек не
+                                // понимает, откуда она взялась и что закроет.
+                                //
+                                // Движение одно и короткое: 180 мс с
+                                // замедлением к концу. Длиннее — и его начнут
+                                // ждать; с разгоном в начале — и оно будет
+                                // казаться вязким.
+                                //
+                                // `with_animation` сам уважает `reduce_motion`:
+                                // кому движение мешает, тот увидит панель
+                                // сразу на месте.
+                                .with_animation(
+                                    "panel-in",
+                                    Animation::new(Duration::from_millis(180))
+                                        .with_easing(ease_out_quint()),
+                                    move |this, delta| {
+                                        this.right(px(-panel_w * (1. - delta)))
+                                            .opacity(delta)
+                                    },
+                                ),
                         )
                                         }),
             ))
