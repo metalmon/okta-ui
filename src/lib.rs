@@ -85,6 +85,7 @@ pub type Handler = std::rc::Rc<dyn Fn(&gpui::ClickEvent, &mut gpui::Window, &mut
 
 mod block;
 mod card;
+mod code;
 mod find;
 mod flow;
 mod button;
@@ -102,6 +103,7 @@ pub mod theme;
 
 pub use block::Block;
 pub use card::Card;
+pub use code::Code;
 pub use find::Find;
 pub use flow::Flow;
 pub use button::{Button, Kind as ButtonKind};
