@@ -26,8 +26,6 @@ pub enum Kind {
     Plain,
     /// Главная в панели: тёмная.
     Primary,
-    /// Необратимое. Подтверждают вводом имени сервера — это дело раздела.
-    Danger,
 }
 
 #[derive(IntoElement)]
@@ -71,11 +69,6 @@ impl Button {
         self
     }
 
-    pub fn danger(mut self) -> Self {
-        self.kind = Kind::Danger;
-        self
-    }
-
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -91,7 +84,6 @@ impl RenderOnce for Button {
         let (bg, fg, border) = match self.kind {
             Kind::Plain => (t.background, t.foreground, Some(t.border)),
             Kind::Primary => (t.primary, t.primary_foreground, None),
-            Kind::Danger => (t.danger, t.primary_foreground, None),
         };
 
         let enabled = self.enabled;
