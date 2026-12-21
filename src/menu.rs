@@ -199,7 +199,10 @@ where
                                 .w_full()
                                 .px(px(10.))
                                 .py(px(7.))
-                                .rounded(px(6.))
+                                // Скругление мелкого органа — `sm` из файла
+                                // темы (4). Стояло `px(6.)` — четвёртое
+                                // значение в ящике, где власть обещает два.
+                                .rounded(t.radius)
                                 .text_size(crate::theme::size::ITEM)
                                 .cursor_pointer()
                                 .tab_index(0)
