@@ -41,7 +41,7 @@ impl RenderOnce for Code {
                     .rounded(t.radius_lg)
                     .border_1()
                     .border_color(t.border.opacity(0.6))
-                    .bg(t.table)
+                    .bg(t.group_box)
                     .font_family(crate::theme::MONO)
                     .text_size(crate::theme::size::NOTE)
                     .text_color(t.foreground)

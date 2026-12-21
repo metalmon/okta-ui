@@ -66,7 +66,7 @@ impl RenderOnce for Sel {
             .rounded(t.radius)
             .border_1()
             .border_color(if self.open { t.ring } else { t.border })
-            .bg(t.table)
+            .bg(t.group_box)
             .text_size(crate::theme::size::ITEM)
             .text_color(t.foreground)
             .child(div().flex_1().child(self.label))

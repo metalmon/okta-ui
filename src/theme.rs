@@ -9,7 +9,7 @@
 //! остаётся его умолчанием и всплывёт, когда понадобится.
 
 use gpui::{px, rgb, App, Hsla, Rgba};
-use gpui_component::Theme;
+use gpui_component::{Theme, ThemeRegistry};
 use std::borrow::Cow;
 
 /// Бумажная подложка. Тёплая, не белая: окно смотрят по RDP часами.
@@ -49,6 +49,22 @@ pub const BUSY: u32 = 0x8a5a00;
 pub const SANS: &str = "Golos Text";
 pub const MONO: &str = "JetBrains Mono";
 
+/// Имена половин в `theme/okta.json`. Задача 4 пишет палитру тёмной половины
+/// под этим же именем — само имя не меняется.
+pub const LIGHT: &str = "Okta Light";
+pub const DARK: &str = "Okta Dark";
+
+/// Вид: обе половины вшиты в двоичный на сборке, а не читаются с диска —
+/// окно уезжает одним файлом, и рядом с ним нет каталога тем.
+///
+/// Роль под карточку: в наборе `card` нет вовсе (решение задачи 2). Ключ
+/// файла — `group_box.background`, не `table.background`: своего `Table` у
+/// нас нет (дерево, список, поток, панель поиска и код — свои), а
+/// `group_box` уже несёт ровно этот тон по умолчанию набора и по смыслу
+/// читается вернее — рамка-контейнер, а не таблица. `secondary` для этого не
+/// годится — она занята приглушённым фоном, слить роли значит сдвинуть вид.
+const THEME_JSON: &str = include_str!("../theme/okta.json");
+
 fn c(hex: u32) -> Hsla {
     let rgba: Rgba = rgb(hex);
     rgba.into()
@@ -63,144 +79,48 @@ const JETBRAINS: &[u8] = include_bytes!("../fonts/JetBrainsMono.ttf");
 ///
 /// Отказ возвращается, а не печатается: у оконной программы на Windows консоли
 /// нет, и `eprintln!` ушёл бы в никуда. Сказать человеку — дело вызывающего.
+///
+/// **Порядок внутри функции — часть договора, а не вкус.** Палитра ставится
+/// ДО возврата отказа шрифтов: на машине без Golos (Астра, машина заказчика)
+/// `add_fonts` отказывает, и если бы отказ уходил раньше палитры, окно
+/// получило бы вместе с системным шрифтом ещё и чужую, умолчальную палитру
+/// набора — вместо своей, тёплой, с системным шрифтом поверх. Пробы на этот
+/// случай нет и быть не может: заставить `add_fonts` отказать в пробе нечем.
 pub fn install(cx: &mut App) -> Result<(), String> {
     let shrifty = cx
         .text_system()
         .add_fonts(vec![Cow::Borrowed(GOLOS), Cow::Borrowed(JETBRAINS)])
         .map_err(|e| format!("шрифты не загружены, набор будет системным: {e}"));
 
+    // Паника здесь намеренна: файл вшит в двоичный на сборке, и целость обеих
+    // половин с обоими именами сторожат пробы `tests/theme_file.rs` —
+    // сломаться разбор может только правкой самого файла, и тогда лучше
+    // сразу и громко. Приём и довод те же, что в `common/src/gui.rs`
+    // 1c-connect.
+    let reg = ThemeRegistry::global_mut(cx);
+    reg.load_themes_from_str(THEME_JSON).expect("theme json");
+    let light = reg.themes()[LIGHT].clone();
+    let dark = reg.themes()[DARK].clone();
+
     // Через `update`, а не `global_mut`: он же приводит в согласие смысловые
     // метки и основу набора (`sync_base`) и просит перерисовку. Мимо него
     // полосы прокрутки и текстовые виды остались бы на чужих умолчаниях, и
     // окно разошлось бы с чертежом молча.
     Theme::update(cx, |t| {
-        t.font_family = SANS.into();
-        t.mono_font_family = MONO.into();
-        t.font_size = px(14.);
-        t.mono_font_size = px(12.5);
-        t.focus_ring = false;
-        t.radius = px(4.);
-        t.radius_lg = px(8.);
-
-        let k = &mut t.colors;
-        k.background = c(BG);
-        k.foreground = c(FG);
-        k.muted = c(MUTED);
-        k.muted_foreground = c(MUTED_FG);
-        k.accent = c(ACCENT);
-        k.accent_foreground = c(FG);
-        k.border = c(LINE);
-
-        // Рейка светлее работы: в чертеже у неё подложка панели, не подложка окна.
-        k.sidebar = c(PANEL);
-        k.sidebar_foreground = c(FG);
-        k.sidebar_border = c(LINE);
-        k.sidebar_accent = c(ACCENT);
-        k.sidebar_accent_foreground = c(FG);
-
-        k.popover = c(PANEL);
-        k.popover_foreground = c(FG);
-        k.title_bar = c(BG);
-        // Полосы под заголовком нет: подложка у него и у работы одна, и шов
-        // между ними читался как лишняя линия поперёк окна. Разделяет их
-        // рейка слева, а не черта сверху.
-        k.title_bar_border = c(BG);
-
-        k.success = c(OK);
-        k.warning = c(WARN);
-        k.danger = c(BAD);
-        k.info = c(BUSY);
+        // Тёмную половину только регистрируем: её берут в работу, когда
+        // задача 4 заведёт переключение режима. `apply_config` ниже ставит
+        // текущей именно светлую — ровно тот вид, что раньше тыкался полем
+        // за полем.
+        t.dark_theme = dark;
+        t.apply_config(&light);
 
         // Фокус у нас говорит рамкой, а не свечением. У набора на это есть
         // свой выключатель: с `focus_ring = false` он не рисует нимб вокруг
         // органа, а подкрашивает его собственную рамку тем же `ring`.
-        //
-        // Класть в `ring` прозрачное нельзя: рамку он красит как
-        // `ring.alpha(0.5)`, то есть **переписывает** прозрачность. Прозрачно-
-        // белое становилось белым наполовину — тем самым свечением, от
-        // которого уходили.
-        k.ring = c(RING);
-        k.primary = c(PRIMARY);
-        k.primary_foreground = c(CARD);
-        k.primary_hover = c(FG);
-        k.primary_active = c(FG);
-        k.list = c(PANEL);
-        k.list_hover = c(ACCENT);
-        k.list_active = c(ACCENT);
-        k.list_active_border = c(LINE);
-        k.list_even = c(PANEL);
-
-        // Незаполненное поле темы остаётся на умолчании набора, а умолчание у
-        // него синее — и всплывает там, где его не ждёшь: подпись выбранной
-        // доли переключателя была синей. Заполняем все поля органов, которые
-        // в окне встречаются, а не по одному после каждой находки.
-        let clear = gpui::transparent_white();
-        k.tab = clear;
-        k.tab_bar = c(MUTED);
-        k.tab_bar_segmented = c(MUTED);
-        k.tab_active = c(PANEL);
-        k.tab_foreground = c(MUTED_FG);
-        k.tab_active_foreground = c(FG);
-
-        k.link = c(FG);
-        k.link_hover = c(FG);
-        k.link_active = c(FG);
-        k.selection = c(ACCENT);
-        k.caret = c(FG);
-
-        k.secondary = c(MUTED);
-        k.secondary_foreground = c(FG);
-        k.secondary_hover = c(ACCENT);
-        k.secondary_active = c(ACCENT);
-
-        // Роль под карточку: в наборе `card` нет вовсе (решение задачи 2).
-        // Взяли `table` — она же простаивала (у нас нет его `Table`, мы
-        // рисуем свои дерево, список, поток, панель поиска и код), и по
-        // смыслу значит ровно то же: поверхность на тон светлее подложки.
-        // `secondary` для этого не годится — она уже занята приглушённым
-        // фоном (MUTED) тремя строками выше, слить роли значит сдвинуть вид.
-        k.table = c(CARD);
-
-        // Надпись на цветной заливке — бумагой, а не белым.
-        k.danger_foreground = c(CARD);
-        k.success_foreground = c(CARD);
-        k.warning_foreground = c(CARD);
-        k.info_foreground = c(CARD);
-        k.danger_hover = c(BAD);
-        k.danger_active = c(BAD);
-        k.success_hover = c(OK);
-        k.success_active = c(OK);
-        k.warning_hover = c(WARN);
-        k.warning_active = c(WARN);
-        k.info_hover = c(BUSY);
-        k.info_active = c(BUSY);
-
-        k.progress_bar = c(FG);
-        k.switch = c(MUTED);
-        k.switch_thumb = c(PANEL);
-        k.slider_bar = c(FG);
-        k.slider_thumb = c(PANEL);
-        k.skeleton = c(MUTED);
-
-        k.group_box = c(CARD);
-        k.group_box_foreground = c(FG);
-        k.description_list_label = c(CARD);
-        k.description_list_label_foreground = c(MUTED_FG);
-        k.accordion = c(CARD);
-
-        k.window_border = c(STRONG);
-        k.drag_border = c(STRONG);
-        k.drop_target = c(ACCENT);
-        k.status_bar = c(BG);
-        k.status_bar_border = c(LINE);
-
-        k.scrollbar = clear;
-        k.scrollbar_thumb = c(STRONG);
-        k.scrollbar_thumb_hover = c(MUTED_FG);
-        // `input` в этом наборе — цвет рамки поля, а не его подложки
-        // (подложку он берёт от `background`). Светлое в нём давало белую
-        // обводку вокруг каждого поля — на тёплой бумаге она светилась.
-        k.input = c(LINE);
+        // Своего поля в `ThemeConfig` у этого выключателя нет вовсе — он
+        // живёт только на самой `Theme`, и файл темы его не несёт, сколько
+        // ни переноси остальное. Строкой кода он остаётся не по недосмотру.
+        t.focus_ring = false;
     });
 
     // Полоса прокрутки: тонкая и в поле, а не брусок поверх текста. Вид её
@@ -293,10 +213,10 @@ pub mod height {
     pub const GLYPH_BOX: Pixels = px(30.);
 }
 
-/// Рамка окна и выбранного чипа — своего поля в наборе нет.
+/// Рамка окна, перетаскивания и бегунок полосы прокрутки: везде, где нужна
+/// рамка заметнее обычной линии, но без цвета.
 pub const STRONG: u32 = 0xbfb4a3;
 
 /// Рамка сфокусированного органа. Чернилами, а не цветом: окно тихое, и
 /// синяя рамка набора в нём чужая.
 pub const RING: u32 = 0x393530;
-

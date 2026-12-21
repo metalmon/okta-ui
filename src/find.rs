@@ -44,7 +44,7 @@ impl RenderOnce for Find {
             .rounded(t.radius)
             .border_1()
             .border_color(t.border)
-            .bg(t.table)
+            .bg(t.group_box)
             .child(
                 Icon::empty()
                     .path("icons/search.svg")

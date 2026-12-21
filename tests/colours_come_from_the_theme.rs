@@ -5,18 +5,35 @@
 //! цветовой константы или снятых помощников. Витрина (`examples/`) сюда не
 //! входит: `examples/gallery.rs:379` — десятое место, его ловит не сторож, а
 //! прямое чтение задания.
+//!
+//! Перечень — все цветовые константы `theme.rs`, а не те четыре, что
+//! нашлись первыми: на этот сторож опирается задача 4, и обещание уже, чем
+//! список, подводит её тише, чем отсутствие сторожа вовсе.
 
 use std::path::Path;
 
 #[test]
 fn no_organ_names_a_colour_by_number() {
-    const FORBIDDEN: [&str; 6] = [
+    const FORBIDDEN: [&str; 19] = [
         "theme::card()",
         "theme::ring()",
         "theme::BG",
-        "theme::FG",
         "theme::CARD",
+        "theme::PANEL",
+        "theme::MUTED",
+        "theme::ACCENT",
+        "theme::FG",
+        "theme::MUTED_FG",
+        "theme::DIM",
+        "theme::LINE",
+        "theme::LINE_2",
         "theme::PRIMARY",
+        "theme::OK",
+        "theme::WARN",
+        "theme::BAD",
+        "theme::BUSY",
+        "theme::STRONG",
+        "theme::RING",
     ];
 
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));

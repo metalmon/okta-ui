@@ -113,7 +113,7 @@ impl RenderOnce for Flow {
                     .rounded(t.radius_lg)
                     .border_1()
                     .border_color(t.border.opacity(0.6))
-                    .bg(t.table)
+                    .bg(t.group_box)
                     .when(go.is_some(), |this| {
                         this.cursor_pointer().hover(|s| s.bg(t.list_hover))
                     })
