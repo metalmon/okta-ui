@@ -70,8 +70,7 @@ pub fn install(cx: &mut App) -> Result<(), String> {
     // Паника здесь намеренна: файл вшит в двоичный на сборке, и целость обеих
     // половин с обоими именами сторожат пробы `tests/theme_file.rs` —
     // сломаться разбор может только правкой самого файла, и тогда лучше
-    // сразу и громко. Приём и довод те же, что в `common/src/gui.rs`
-    // 1c-connect.
+    // сразу и громко.
     let reg = ThemeRegistry::global_mut(cx);
     reg.load_themes_from_str(THEME_JSON).expect("theme json");
     let light = reg.themes()[LIGHT].clone();
