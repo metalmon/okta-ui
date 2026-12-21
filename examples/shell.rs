@@ -216,7 +216,7 @@ impl Render for Panel {
         };
 
         okta_ui::Panel::new(self.open.clone())
-            .crumb("служба хоста · voltd.service")
+            .crumb("служба хоста · srvd.service")
             .menu(
                 okta_ui::Menu::new("panel-menu")
                     .item("Опросить сейчас", |_, _| {})
@@ -242,7 +242,7 @@ impl Render for Panel {
             )
             .child(label("Из чего поднята"))
             .child(kv("Размещение", "служба хоста"))
-            .child(kv("Юнит", "voltd.service"))
+            .child(kv("Юнит", "srvd.service"))
             .child(kv("Слушает", "8443"))
             .child(kv("После перезагрузки", "не запускается"))
     }

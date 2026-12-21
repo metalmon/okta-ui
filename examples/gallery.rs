@@ -31,7 +31,7 @@ use gpui_component::{
 use okta_ui::{theme, Block, Button, Chip, IconButton, Mark, Row, Rows, Shell};
 
 /// Путь ключа в образце формы: в окне он с рабочего места, значит виндовый.
-const KEYTAB: &str = r"C:\srv\proekty.cred";
+const CRED: &str = r"C:\srv\proekty.cred";
 
 actions!(gallery, [ClosePanel, FocusNext, FocusPrev]);
 
@@ -326,7 +326,7 @@ impl Render for Side {
         let on_back = shut;
 
         okta_ui::Panel::new("Запуск шлюза")
-            .crumb("служба хоста · voltd.service")
+            .crumb("служба хоста · srvd.service")
             .menu(
                 okta_ui::Menu::new("panel-menu")
                     .item("Опросить сейчас", |_, _| {})
@@ -349,7 +349,7 @@ impl Render for Side {
                     .child(
                         Rows::new()
                             .row(Row::new("Размещение").value("служба хоста"))
-                            .row(Row::new("Юнит").value("voltd.service"))
+                            .row(Row::new("Юнит").value("srvd.service"))
                             .row(Row::new("Слушает").value("8443")),
                     ),
             )
@@ -439,7 +439,7 @@ struct Work {
     find: Entity<InputState>,
     host: Entity<InputState>,
     user: Entity<InputState>,
-    keytab: Entity<InputState>,
+    cred: Entity<InputState>,
     mount: Entity<InputState>,
     smb: Entity<InputState>,
     encoding: Entity<InputState>,
@@ -467,7 +467,7 @@ fn lists(cx: &App) -> impl IntoElement {
         .child(
             Block::bare()
                 .child(Chip::new("c1", "Сделано").mark(Mark::Ok).note("шлюз на хосте · 5 контейнеров").chevron(true).on_click(|_, _, _| {}))
-                .child(Chip::new("c2", "Разошлось").mark(Mark::Warn).note("было volt-01, стало srv.example.test").chevron(true).on_click(|_, _, _| {}))
+                .child(Chip::new("c2", "Разошлось").mark(Mark::Warn).note("было srv-01, стало srv.example.test").chevron(true).on_click(|_, _, _| {}))
                 .child(Chip::new("c3", "Сломано").mark(Mark::Bad).note("не отвечает на 8443").chevron(true).on_click(|_, _, _| {}))
                 .child(Chip::new("c4", "Идёт работа").mark(Mark::Busy).note("загружено 3 образа из 5").chevron(true).on_click(|_, _, _| {}))
                 .child(Chip::new("c5", "Неприменимо").mark(Mark::Off).note("только для машины с Linux").chevron(true).on_click(|_, _, _| {})),
@@ -485,7 +485,7 @@ fn lists(cx: &App) -> impl IntoElement {
                 .row(Row::new("Ядро").value("6.18.38-astra"))
                 .row(Row::new("Свободно").value("57 ГБ"))
                 .row(Row::new("Права администратора").value("есть"))
-                .row(Row::new("Комплект").value("C:\\dev\\volt-setup\\target\\debug").wrap(true)),
+                .row(Row::new("Комплект").value("C:\\dev\\example-app\\target\\debug").wrap(true)),
         )
         .child(label("Состояние: знак и слово", cx))
         .child(
@@ -662,7 +662,7 @@ fn progress(cx: &App) -> impl IntoElement {
         .child(
             v_flex()
                 .child(step("1", "Паспорт машины", "ядро 6.18.38 · 57 ГБ свободно", true, false))
-                .child(step("2", "Загрузка образов", "3 из 5 · volt-backend", false, true))
+                .child(step("2", "Загрузка образов", "3 из 5 · backend-img", false, true))
                 .child(step("3", "Корень удостоверяющего центра", "ждёт", false, false)),
         )
         .child(label("Полоса хода: доля сделанного", cx))
@@ -710,7 +710,7 @@ impl Work {
                 h_flex()
                     .w_full()
                     .gap(px(7.))
-                    .child(div().flex_1().child(field(&self.keytab, true, window, cx)))
+                    .child(div().flex_1().child(field(&self.cred, true, window, cx)))
                     .child(Button::new("pick", "Выбрать…")),
             )
             .child(label("Поле без кнопки — путь на машине", cx))
@@ -1021,7 +1021,7 @@ fn main() {
                         InputState::new(window, cx).default_value("srv-01.example.test")
                     }),
                     user: cx.new(|cx| InputState::new(window, cx).default_value("administrator")),
-                    keytab: cx.new(|cx| InputState::new(window, cx).default_value(KEYTAB)),
+                    cred: cx.new(|cx| InputState::new(window, cx).default_value(CRED)),
                     mount: cx.new(|cx| InputState::new(window, cx).default_value("/mnt/proekty")),
                     smb: cx.new(|cx| InputState::new(window, cx).default_value("3.1.1")),
                     encoding: cx.new(|cx| InputState::new(window, cx).default_value("utf8")),
