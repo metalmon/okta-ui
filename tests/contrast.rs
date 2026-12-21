@@ -12,12 +12,13 @@ use gpui_component::{ThemeConfigColors, ThemeSet};
 const THEME_JSON: &str = include_str!("../theme/okta.json");
 
 /// Порог 4,5:1 — тот же, которым выверена светлая половина (замеры записаны
-/// в `DESIGN.md`: 4,5:1 на подложках, янтарь приглушён с 1,82:1 до 5,3:1).
+/// в `DESIGN.md`, разделы «Colors»: порог и все числа запаса названы там).
 /// Тёмная принимается тем же порогом, не на глаз.
 const FLOOR: f64 = 4.5;
 
-/// Пары «текст на подложке», обе половины.
-const PAIRS: [(&str, &str); 8] = [
+/// Пары «надпись на сплошном блоке», обе половины: там, где подложка — сама
+/// роль состояния, а надпись — её `foreground`.
+const PAIRS: [(&str, &str); 9] = [
     ("foreground", "background"),
     ("muted.foreground", "background"),
     ("muted.foreground", "muted.background"),
@@ -26,6 +27,26 @@ const PAIRS: [(&str, &str); 8] = [
     ("success.foreground", "success.background"),
     ("warning.foreground", "warning.background"),
     ("danger.foreground", "danger.background"),
+    ("info.foreground", "info.background"),
+];
+
+/// Подложки, на которых стоит ОРГАН, а не сплошной блок состояния.
+///
+/// Чип (`src/chip.rs`) не красит подложку под отметку: он берёт `success`,
+/// `warning`, `danger`, `info` **чернилами** поверх того, что под ним.
+/// Под ним бывает ровно три вещи: подложка окна, подложка карточки
+/// (`group_box` — роль под карточку, см. `src/theme.rs`) и подложка
+/// выбранной или наведённой строки (`accent`).
+const GROUNDS: [&str; 3] = ["background", "group_box.background", "accent.background"];
+
+/// Чернила состояний. Самая тесная пара ящика нашлась именно здесь — `ok` на
+/// подложке выбранного, — и до 22.12.2026 ни одна проба её не мерила: пары
+/// выше сверяют надпись на сплошном блоке, а это другая пара.
+const INKS: [&str; 4] = [
+    "success.background",
+    "warning.background",
+    "danger.background",
+    "info.background",
 ];
 
 fn channel(hex_pair: &str) -> f64 {
@@ -51,12 +72,15 @@ fn contrast(a: &str, b: &str) -> f64 {
 }
 
 /// Значение роли из разобранной половины темы — через типы, а не текстом
-/// файла: опечатка в ключе JSON серлогом тихо отбрасывается, и строка с той
+/// файла: опечатка в ключе JSON serde тихо отбрасывается, и строка с той
 /// же строкой такую опечатку не ловит (как в `tests/theme_file.rs`).
 fn role<'a>(colors: &'a ThemeConfigColors, name: &str) -> &'a str {
     let value = match name {
         "foreground" => &colors.foreground,
         "background" => &colors.background,
+        "group_box.background" => &colors.group_box,
+        "info.foreground" => &colors.info_foreground,
+        "info.background" => &colors.info,
         "muted.foreground" => &colors.muted_foreground,
         "muted.background" => &colors.muted,
         "accent.foreground" => &colors.accent_foreground,
@@ -79,16 +103,26 @@ fn every_text_on_its_ground_clears_the_floor_in_both_halves() {
     let set: ThemeSet = serde_json::from_str(THEME_JSON).expect("файл темы разобрался");
 
     let mut failures = Vec::new();
+    let mut check = |theme_name: &str, fg_name: &str, bg_name: &str, colors| {
+        let fg = role(colors, fg_name);
+        let bg = role(colors, bg_name);
+        let ratio = contrast(fg, bg);
+        if ratio < FLOOR {
+            failures.push(format!(
+                "{theme_name}: {fg_name} ({fg}) на {bg_name} ({bg}) — {ratio:.4}:1, порог {FLOOR}:1"
+            ));
+        }
+    };
+
     for theme in &set.themes {
         for (fg_name, bg_name) in PAIRS {
-            let fg = role(&theme.colors, fg_name);
-            let bg = role(&theme.colors, bg_name);
-            let ratio = contrast(fg, bg);
-            if ratio < FLOOR {
-                failures.push(format!(
-                    "{}: {fg_name} ({fg}) на {bg_name} ({bg}) — {ratio:.2}:1, порог {FLOOR}:1",
-                    theme.name
-                ));
+            check(&theme.name, fg_name, bg_name, &theme.colors);
+        }
+        // Чернила состояния на подложке органа — та самая пара, которой проба
+        // не видела, пока мерила только сплошной блок.
+        for ink in INKS {
+            for ground in GROUNDS {
+                check(&theme.name, ink, ground, &theme.colors);
             }
         }
     }
