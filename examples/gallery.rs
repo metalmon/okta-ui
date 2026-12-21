@@ -26,7 +26,7 @@ use gpui_component::{
     select::{Select, SelectState},
     sidebar::{Sidebar, SidebarGroup, SidebarMenu, SidebarMenuItem},
     tab::TabBar,
-    v_flex, ActiveTheme, Icon, IndexPath, Root, TitleBar,
+    v_flex, ActiveTheme, Icon, IndexPath, Root, ThemeMode, TitleBar,
 };
 use okta_ui::{theme, Block, Button, Chip, IconButton, Mark, Row, Rows, Shell};
 
@@ -34,7 +34,19 @@ use okta_ui::{theme, Block, Button, Chip, IconButton, Mark, Row, Rows, Shell};
 /// значит виндовый.
 const CRED: &str = r"C:\srv\proekty.cred";
 
-actions!(gallery, [ClosePanel, FocusNext, FocusPrev]);
+actions!(gallery, [ClosePanel, FocusNext, FocusPrev, ToggleHalf]);
+
+/// Меняет половину вида на обратную — одно решение на кнопку в шапке и на
+/// привязку клавиши (`Ctrl+Alt+D`), а не два отдельных, которые могут
+/// разойтись.
+fn toggle_half(cx: &mut App) {
+    let next = if cx.theme().is_dark() {
+        ThemeMode::Light
+    } else {
+        ThemeMode::Dark
+    };
+    theme::mode(next, cx);
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Screen {
@@ -302,6 +314,22 @@ impl Render for Chrome {
                                 cx.notify();
                             });
                         }),
+                )
+                // Переключатель половины: виден всегда, в самой заметной
+                // полосе окна — владельцу незачем искать его по разделам.
+                // Значок называет ДЕЙСТВУЮЩУЮ половину (солнце — светлая,
+                // луна — тёмная), а не ту, в которую щелчок уводит: так
+                // видно состояние, не гадая по значку.
+                .child(
+                    IconButton::bare(
+                        "toggle-half",
+                        if cx.theme().is_dark() {
+                            "icons/moon.svg"
+                        } else {
+                            "icons/sun.svg"
+                        },
+                    )
+                    .on_click(|_, _, cx| toggle_half(cx)),
                 ),
         )
     }
@@ -960,6 +988,7 @@ impl Render for Gallery {
             })
             .on_action(|_: &FocusNext, window: &mut Window, cx| window.focus_next(cx))
             .on_action(|_: &FocusPrev, window: &mut Window, cx| window.focus_prev(cx))
+            .on_action(|_: &ToggleHalf, _, cx| toggle_half(cx))
             .child(
                 Shell::new(self.work.clone())
                     .work_head(self.head.clone())
@@ -985,6 +1014,9 @@ fn main() {
                 KeyBinding::new("escape", ClosePanel, Some("Gallery")),
                 KeyBinding::new("tab", FocusNext, Some("Gallery")),
                 KeyBinding::new("shift-tab", FocusPrev, Some("Gallery")),
+                // Светлая/тёмная половина — живой взгляд задачи 4. Сочетание
+                // не занято остальными привязками этого окна.
+                KeyBinding::new("ctrl-alt-d", ToggleHalf, Some("Gallery")),
             ]);
 
             let options = WindowOptions {

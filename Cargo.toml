@@ -18,6 +18,10 @@ gpui-base = "=0.7.3"
 [dev-dependencies]
 gpui-platform = { version = "=0.3.9", package = "gpui-pre-platform" }
 gpui-kit-assets = "0.7.3"
-# Проба `tests/theme_file.rs` читает файл темы как сырой JSON, не только
-# через `ThemeSet`: так виден ключ роли, а не только то, распарсился ли файл.
+# serde_json: пробы разбирают файл темы через типы (`ThemeSet`), не руками —
+# он нужен им как реализация этого разбора, а не как отдельный путь чтения.
 serde_json = "1"
+# `#[gpui::test]`/`TestAppContext` для пробы на смену половины (задача 4).
+# Только на пробы: обычная сборка ящика об этом не знает.
+gpui = { version = "=0.3.9", package = "gpui-pre", features = ["test-support"] }
+gpui-component = { version = "0.7.3", features = ["test-support"] }
