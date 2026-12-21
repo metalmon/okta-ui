@@ -8,16 +8,15 @@
 //! поля набора, а те, по которым рисуют наши органы и его рейка: остальное
 //! остаётся его умолчанием и всплывёт, когда понадобится.
 
-use gpui::{px, rgb, App, Hsla, Rgba};
+use gpui::{px, App};
 use gpui_component::{Theme, ThemeMode, ThemeRegistry};
 use std::borrow::Cow;
 
-/// Палитра обеих половин живёт одним носителем — `theme/okta.json`
-/// (`DESIGN.md`, разделы «Colors») — а не здесь вторым числом. Из
-/// семнадцати цветовых констант, что раньше стояли этим блоком, пятнадцать
-/// после переноса в файл не читал никто; сняты. Здесь остаются только две,
-/// что идут в полосу прокрутки набора — её вид файл темы не несёт.
-pub const MUTED_FG: u32 = 0x655e56;
+// Палитра обеих половин живёт одним носителем — `theme/okta.json`
+// (`DESIGN.md`, разделы «Colors») — а не здесь вторым числом. Цветовых
+// констант в этом файле больше нет ни одной (ревью задачи 4, находка 3):
+// даже бегунок полосы прокрутки, у которого своей геометрии файл темы не
+// несёт, берёт цвет у `cx.theme()` в `apply_scrollbar`, а не у числа.
 
 pub const SANS: &str = "Golos Text";
 pub const MONO: &str = "JetBrains Mono";
@@ -37,9 +36,13 @@ pub const DARK: &str = "Okta Dark";
 /// годится — она занята приглушённым фоном, слить роли значит сдвинуть вид.
 const THEME_JSON: &str = include_str!("../theme/okta.json");
 
-fn c(hex: u32) -> Hsla {
-    let rgba: Rgba = rgb(hex);
-    rgba.into()
+// Последняя ширина бегунка, положенная `apply_scrollbar` — только для
+// пробы `switching_the_half_keeps_its_scrollbar_geometry`. Довод — в
+// докстроке `apply_scrollbar`.
+#[cfg(test)]
+thread_local! {
+    static LAST_SCROLLBAR_THUMB_WIDTH: std::cell::Cell<Option<gpui::Pixels>> =
+        std::cell::Cell::new(None);
 }
 
 /// Шрифты везём с собой: на машине заказчика и на Астре их нет, а окно уезжает
@@ -94,10 +97,37 @@ pub fn install(cx: &mut App) -> Result<(), String> {
         t.focus_ring = false;
     });
 
-    // Полоса прокрутки: тонкая и в поле, а не брусок поверх текста. Вид её
-    // живёт в основе набора — в теме `gpui-component` только цвета, ширины
-    // там нет. Ставим после `Theme::update`: он пересобирает основу целиком
-    // (`sync_base`) и наш вид бы затёр.
+    apply_scrollbar(cx);
+
+    shrifty
+}
+
+/// Вид полосы прокрутки: тонкая, в поле, цвет берёт `cx.theme()` (находка 3
+/// ревью задачи 4), а геометрию — свою, её файл темы не несёт.
+///
+/// Звать и из `install`, и из `mode` — оба раза, одной дверью. Зовётся не
+/// только из `install`: `Theme::update`/`Theme::change` безусловно зовут
+/// `sync_base` (`gpui-component-0.7.3/src/theme/mod.rs:332`), а тот
+/// пересобирает `gpui_base::Theme` заново через `base_theme()` — своим
+/// бегунком без ширины (там есть только цвет, см. `mod.rs:411-444`), затирая
+/// прямую правку. Не звать это здесь повторно после каждой смены половины —
+/// и бегунок после первого же `mode()` садится на умолчание набора (6px),
+/// хотя цвет (он идёт из той же темы) остаётся на вид правильным — находка 2
+/// ревью задачи 4.
+fn apply_scrollbar(cx: &mut App) {
+    let thumb = Theme::global(cx).scrollbar_thumb;
+    let thumb_hover = Theme::global(cx).scrollbar_thumb_hover;
+    let thumb_width = px(3.);
+
+    // Видно только пробе `switching_the_half_keeps_its_scrollbar_geometry`:
+    // `gpui_base::ScrollbarStyles`/`ScrollbarThumbStyle` — билдер только на
+    // запись, ни одно поле не читается назад снаружи крейта (приватны поля,
+    // приватен и резолвер `style_for_normal`, проверено по исходникам
+    // `gpui-base-0.7.3/src/scrollbar.rs`). Другого способа поймать «mode()
+    // забыл положить бегунок заново» снаружи нет.
+    #[cfg(test)]
+    LAST_SCROLLBAR_THUMB_WIDTH.with(|w| w.set(Some(thumb_width)));
+
     let base = gpui_base::Theme::global(cx);
     let scrollbar = gpui_base::ScrollbarTheme::new()
         .with_mode(base.scrollbar.mode())
@@ -108,13 +138,11 @@ pub fn install(cx: &mut App) -> Result<(), String> {
                 .track(|s| s.bg(gpui::transparent_white()))
                 .track_hover(|s| s.bg(gpui::transparent_white()))
                 .track_active(|s| s.bg(gpui::transparent_white()))
-                .thumb(|s| s.bg(c(STRONG)).width(px(3.)).inset(px(6.)).radius(px(2.)))
-                .thumb_hover(|s| s.bg(c(MUTED_FG)).width(px(5.)).inset(px(5.)).radius(px(2.)))
-                .thumb_active(|s| s.bg(c(MUTED_FG)).width(px(5.)).inset(px(5.)).radius(px(2.))),
+                .thumb(|s| s.bg(thumb).width(thumb_width).inset(px(6.)).radius(px(2.)))
+                .thumb_hover(|s| s.bg(thumb_hover).width(px(5.)).inset(px(5.)).radius(px(2.)))
+                .thumb_active(|s| s.bg(thumb_hover).width(px(5.)).inset(px(5.)).radius(px(2.))),
         );
     cx.set_global(gpui_base::Theme { scrollbar, ..base });
-
-    shrifty
 }
 
 /// Меняет половину вида — одной дверью, поверх [`Theme::change`].
@@ -125,15 +153,28 @@ pub fn install(cx: &mut App) -> Result<(), String> {
 /// прогоняет её через [`Theme::apply_config`], откуда и доезжает до
 /// органов: они читают цвет у `cx.theme()`, а не у себя (задача 2), и смена
 /// доходит до каждого при первой же перерисовке.
+///
+/// `apply_scrollbar` зовётся и здесь: `Theme::change` сам зовёт `sync_base`
+/// безусловно, и тот стирает прямую правку `gpui_base::Theme`, которую
+/// положил `install` — находка 2 ревью задачи 4.
 pub fn mode(choice: ThemeMode, cx: &mut App) {
     Theme::change(choice, None, cx);
+    apply_scrollbar(cx);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::TestAppContext;
+    use gpui::{rgb, Hsla, Rgba, TestAppContext};
     use gpui_component::ActiveTheme;
+
+    /// Только для проб: производство цвет у чисел больше не берёт (находка 3
+    /// ревью задачи 4) — числа здесь нужны лишь затем, чтобы сверить
+    /// ожидаемый результат с тем, что фактически положил `install`/`mode`.
+    fn c(hex: u32) -> Hsla {
+        let rgba: Rgba = rgb(hex);
+        rgba.into()
+    }
 
     /// Половина меняется на лету: органы берут цвет у темы (задача 2), и
     /// смена обязана доезжать до них, а не только до подложки окна (на что
@@ -154,6 +195,34 @@ mod tests {
                 cx.theme().background,
                 c(0x1c1a17),
                 "орган обязан увидеть тёмную подложку, а не только окно"
+            );
+        });
+    }
+
+    /// `Theme::change` зовёт `sync_base` безусловно (находка 2 ревью задачи
+    /// 4) и тот пересобирает `gpui_base::Theme` заново чужим бегунком без
+    /// ширины — прямая правка `install` пропадает, если `mode` не кладёт её
+    /// заново. Снаружи `gpui_base::ScrollbarStyles` не читается ни одним
+    /// полем (см. докстроку `apply_scrollbar`), поэтому сверяем через
+    /// `LAST_SCROLLBAR_THUMB_WIDTH`, которую сама же `apply_scrollbar`
+    /// пишет при каждом вызове — она же докажет и факт вызова, и ширину.
+    #[gpui::test]
+    fn switching_the_half_keeps_its_scrollbar_geometry(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            let _ = install(cx);
+
+            // Только после смены половины: `install` тоже зовёт
+            // `apply_scrollbar`, и сброс не даёт её вызову замаскировать
+            // пропущенный вызов внутри `mode`.
+            LAST_SCROLLBAR_THUMB_WIDTH.with(|w| w.set(None));
+
+            mode(ThemeMode::Dark, cx);
+
+            assert_eq!(
+                LAST_SCROLLBAR_THUMB_WIDTH.with(|w| w.get()),
+                Some(px(3.)),
+                "mode() обязан заново положить наш бегунок после sync_base"
             );
         });
     }
@@ -225,9 +294,3 @@ pub mod height {
     /// панели перестают промахиваться. Значок внутри остался прежним.
     pub const GLYPH_BOX: Pixels = px(30.);
 }
-
-/// Бегунок полосы прокрутки. Рамка окна и перетаскивания берут тот же тон,
-/// но из файла темы (`window.border`, `drag.border`) — здесь он остаётся
-/// только затем, что вид полосы прокрутки живёт в `gpui-base`, а не в теме
-/// набора, и файл темы его не несёт (см. `install`).
-pub const STRONG: u32 = 0xbfb4a3;
