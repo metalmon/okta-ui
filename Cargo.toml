@@ -7,8 +7,11 @@ license = "Proprietary"
 
 [dependencies]
 # Тот же gpui, что берёт gpui-component: разойдутся версии - не сойдутся типы.
+# Поэтому прибиты все три, а не два из трёх: домик у среднего звена пускает
+# сюда 0.7.4 с другим `ThemeConfigColors`, и тогда расходятся ровно те типы,
+# про которые эта строка и написана.
 gpui = { version = "=0.3.9", package = "gpui-pre" }
-gpui-component = "0.7.3"
+gpui-component = "=0.7.3"
 # Основа набора: в ней живёт вид полосы прокрутки, которого в теме
 # `gpui-component` нет — только её цвета.
 gpui-base = "=0.7.3"
@@ -24,4 +27,4 @@ serde_json = "1"
 # `#[gpui::test]`/`TestAppContext` для пробы на смену половины (задача 4).
 # Только на пробы: обычная сборка ящика об этом не знает.
 gpui = { version = "=0.3.9", package = "gpui-pre", features = ["test-support"] }
-gpui-component = { version = "0.7.3", features = ["test-support"] }
+gpui-component = { version = "=0.7.3", features = ["test-support"] }

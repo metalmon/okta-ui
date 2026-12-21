@@ -102,6 +102,14 @@ mod who;
 mod shell;
 pub mod theme;
 
+/// Половина вида — то, чем зовут [`theme::mode`].
+///
+/// Переизлучаем чужой тип нарочно: без этого чужое приложение не может позвать
+/// `mode`, не вписав `gpui-component` себе в зависимости и не угадав ту же
+/// версию. Орган ящика, который нельзя взять, не зная его соседей, — это не
+/// орган ящика.
+pub use gpui_component::ThemeMode;
+
 pub use block::Block;
 pub use card::Card;
 pub use code::Code;

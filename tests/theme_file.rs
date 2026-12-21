@@ -9,8 +9,30 @@
 //! `tests/contrast.rs` и власть `DESIGN.md`.
 
 use gpui_component::ThemeSet;
+use okta_ui::theme::{DARK, LIGHT};
 
 const THEME_JSON: &str = include_str!("../theme/okta.json");
+
+/// Обе половины находятся ПО ИМЕНИ, а не по порядку.
+///
+/// `install` берёт их индексацией карты: `reg.themes()[LIGHT]`. Переименуют
+/// половину в `theme/okta.json` — и все пробы на форму, число и контраст
+/// останутся зелёными (им имя безразлично, они ходят по `set.themes`), а
+/// чужое приложение упадёт паникой на первой же строке своего старта.
+/// Две меры одного имени — константа ящика и ключ файла — сводятся здесь, и
+/// больше нигде.
+#[test]
+fn both_halves_are_found_by_the_names_install_asks_for() {
+    let set: ThemeSet = serde_json::from_str(THEME_JSON).unwrap();
+    let names: Vec<&str> = set.themes.iter().map(|t| t.name.as_ref()).collect();
+
+    for wanted in [LIGHT, DARK] {
+        assert!(
+            names.contains(&wanted),
+            "`install` ищет половину по имени {wanted:?}, а в файле {names:?}"
+        );
+    }
+}
 
 /// Файл несёт ровно две половины, и в каждой объявлены гарнитура и кегль.
 #[test]
