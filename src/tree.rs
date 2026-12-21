@@ -85,7 +85,7 @@ impl RenderOnce for Srv {
             .border_color(line)
             // Раскрытый узел уходит на подложку окна: закрытый читается
             // карточкой в перечне, раскрытый — заголовком над своими листьями.
-            .when(!open, |this| this.bg(crate::theme::card()))
+            .when(!open, |this| this.bg(t.table))
             .child(
                 h_flex()
                     .id(self.id)

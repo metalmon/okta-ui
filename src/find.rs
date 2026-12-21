@@ -44,7 +44,7 @@ impl RenderOnce for Find {
             .rounded(t.radius)
             .border_1()
             .border_color(t.border)
-            .bg(crate::theme::card())
+            .bg(t.table)
             .child(
                 Icon::empty()
                     .path("icons/search.svg")

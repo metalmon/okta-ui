@@ -151,7 +151,7 @@ impl RenderOnce for Chip {
                 this.cursor_pointer()
                     .tab_index(0)
                     .hover(|s| s.bg(t.accent))
-                    .focus(|s| s.border_color(crate::theme::ring()))
+                    .focus(|s| s.border_color(t.ring))
             })
             // Коробка отметки стоит всегда, даже пустая. Без неё запись без
             // отметки съезжала влево на 27 px, и в перечне, где часть записей

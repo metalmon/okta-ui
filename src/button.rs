@@ -95,7 +95,7 @@ impl RenderOnce for Button {
             .when(enabled, |this| this.tab_index(0))
             .border_1()
             .border_color(gpui::transparent_white())
-            .focus(|s| s.border_color(crate::theme::ring()))
+            .focus(|s| s.border_color(t.ring))
             .flex_shrink_0()
             .h(crate::theme::height::CONTROL)
             .map(|this| {

@@ -110,7 +110,7 @@ impl RenderOnce for IconButton {
             // он. Рамка стоит всегда и у не сфокусированной прозрачна - иначе
             // фокус сдвигал бы кнопку на пиксель.
             .when(enabled, |this| {
-                this.tab_index(0).focus(|s| s.border_color(crate::theme::ring()))
+                this.tab_index(0).focus(|s| s.border_color(t.ring))
             })
             .border_1()
             .border_color(gpui::transparent_white())

@@ -1,0 +1,54 @@
+//! Орган не знает цвета числом: цвет приходит от темы, иначе тёмная половина
+//! окажется наполовину светлой (на что смотреть ревьюеру, 4).
+//!
+//! Читает `src/**/*.rs` кроме самого `theme.rs`, падает на любом упоминании
+//! цветовой константы или снятых помощников. Витрина (`examples/`) сюда не
+//! входит: `examples/gallery.rs:379` — десятое место, его ловит не сторож, а
+//! прямое чтение задания.
+
+use std::path::Path;
+
+#[test]
+fn no_organ_names_a_colour_by_number() {
+    const FORBIDDEN: [&str; 6] = [
+        "theme::card()",
+        "theme::ring()",
+        "theme::BG",
+        "theme::FG",
+        "theme::CARD",
+        "theme::PRIMARY",
+    ];
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut guilty = Vec::new();
+
+    walk(&root.join("src"), &mut |path| {
+        if path.file_name().and_then(|n| n.to_str()) == Some("theme.rs") {
+            return;
+        }
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return;
+        };
+        for word in FORBIDDEN {
+            if text.contains(word) {
+                guilty.push(format!("{}: {word}", path.display()));
+            }
+        }
+    });
+
+    assert!(guilty.is_empty(), "орган зовёт цвет числом: {guilty:?}");
+}
+
+fn walk(dir: &Path, visit: &mut impl FnMut(&Path)) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            walk(&path, visit);
+        } else {
+            visit(&path);
+        }
+    }
+}

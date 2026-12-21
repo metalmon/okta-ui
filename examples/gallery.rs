@@ -30,7 +30,8 @@ use gpui_component::{
 };
 use okta_ui::{theme, Block, Button, Chip, IconButton, Mark, Row, Rows, Shell};
 
-/// Путь ключа в образце формы: в окне он с рабочего места, значит виндовый.
+/// Путь файла учётных данных в образце формы: в окне он с рабочего места,
+/// значит виндовый.
 const CRED: &str = r"C:\srv\proekty.cred";
 
 actions!(gallery, [ClosePanel, FocusNext, FocusPrev]);
@@ -376,7 +377,7 @@ fn field(state: &Entity<InputState>, mono: bool, window: &Window, cx: &App) -> i
         .when(mono, |this| this.font_family(theme::MONO))
         .border_b_2()
         .border_color(if focused {
-            theme::ring()
+            cx.theme().ring
         } else {
             gpui::transparent_white()
         })
