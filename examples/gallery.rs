@@ -219,8 +219,8 @@ impl Render for Rail {
                         // движении, и разрушительное действие тут не место;
                         // оно живёт в подробностях площадки.
                         .choice("backend.srv.example.test", true, |_, _| {})
-                        .choice("stand-07.example.test", false, |_, _| {})
-                        .choice("build-02.example.test", false, |_, _| {})
+                        .choice("pilot-28.example.test", false, |_, _| {})
+                        .choice("home-gpu.example.test", false, |_, _| {})
                         .line()
                         .item("Подробности площадки", |_, _| {})
                         .item("Добавить площадку…", |_, _| {}),
@@ -849,7 +849,7 @@ impl Work {
                 v_flex()
                     .child(
                         okta_ui::Srv::new("srv-otk", "Документы ОТК")
-                            .note("sample-docs-otk · 1234 · 12 корпусов")
+                            .note("glossa-docs-otk · 9801 · 12 корпусов")
                             .open(open)
                             .on_toggle(cx.listener(|this, _, _, cx| {
                                 this.srv_open = !this.srv_open;
@@ -857,13 +857,13 @@ impl Work {
                             }))
                             .child(
                                 okta_ui::Leaf::new("l1", "Договоры")
-                                    .note(r"\\server1\otk\dogovory")
+                                    .note(r"\\fs01\otk\dogovory")
                                     .value("4 812")
                                     .current(true),
                             )
                             .child(
                                 okta_ui::Leaf::new("l2", "Акты")
-                                    .note(r"\\server1\otk\akty")
+                                    .note(r"\\fs01\otk\akty")
                                     .value("2 140"),
                             )
                             .child(
@@ -874,14 +874,14 @@ impl Work {
                     )
                     .child(
                         okta_ui::Srv::new("srv-buh", "Бухгалтерия")
-                            .note("sample-docs-buh · 1235 · 3 корпуса")
+                            .note("glossa-docs-buh · 9802 · 3 корпуса")
                             .on_toggle(|_, _, _| {}),
                     ),
             )
             .child(label("Цепочка доступа: кто это увидит", cx))
             .child(
                 okta_ui::Flow::new()
-                    .link("Папка на файловом сервере", Some(r"\\server3\proekty"), true)
+                    .link("Папка на файловом сервере", Some(r"\\fs03\proekty"), true)
                     .step(
                         "↓",
                         "Служба читает её под учётной записью idx-svc@EXAMPLE.TEST. Что доступно этой записи, то и попадёт в поиск: запись с доступом ко всем папкам сервера отдаст в поиск всё.",
