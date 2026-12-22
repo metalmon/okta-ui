@@ -1,0 +1,13 @@
+okta-ui
+Copyright 2026 OktaPlus
+
+Этот продукт выпущен под лицензией Apache License 2.0 (файл LICENSE).
+
+Шрифты, которые ящик везёт с собой, выпущены НЕ под Apache-2.0, а под
+SIL Open Font License 1.1, и их лицензии лежат рядом с байтами:
+
+  fonts/GolosText.ttf      — Golos Text, OFL 1.1, fonts/OFL-GolosText.txt
+  fonts/JetBrainsMono.ttf  — JetBrains Mono, OFL 1.1, fonts/OFL-JetBrainsMono.txt
+
+OFL 1.1 требует, чтобы текст лицензии ехал вместе со шрифтом; поэтому оба
+файла лицензий входят в состав ящика и не должны из него удаляться.

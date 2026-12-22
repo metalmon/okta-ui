@@ -3,7 +3,13 @@ name = "okta-ui"
 version = "0.2.0"
 edition = "2021"
 description = "Раскладка окна и органы, которых нет в gpui-component"
-license = "Proprietary"
+license = "Apache-2.0"
+# Шрифты в `fonts/` — НЕ Apache-2.0, а OFL 1.1, и это сказано в `NOTICE`:
+# одна строка `license` на весь ящик обещала бы про них неправду.
+repository = "https://github.com/metalmon/okta-ui"
+readme = "README.md"
+keywords = ["gpui", "ui", "desktop", "theme"]
+categories = ["gui"]
 
 [dependencies]
 # Тот же gpui, что берёт gpui-component: разойдутся версии - не сойдутся типы.
@@ -28,3 +34,14 @@ serde_json = "1"
 # Только на пробы: обычная сборка ящика об этом не знает.
 gpui = { version = "=0.3.9", package = "gpui-pre", features = ["test-support"] }
 gpui-component = { version = "=0.7.3", features = ["test-support"] }
+
+# Зависимости в отладке собираются с оптимизацией. Это не вкус: замер
+# 14.12.2026 на 143-герцевом экране дал 32 к/с в отладке против 144 в выпуске,
+# и вся разница — разбор значков (resvg) и раскладка текста внутри gpui, то
+# есть чужой код. Без этой строки витрину разглядывают на 32 кадрах и чинят
+# несуществующую медлительность своих органов; довод целиком — в `src/lib.rs`.
+#
+# Прежде строка жила в корневом манифесте приложения, которое держало ящик
+# внутри себя. Самостоятельный ящик везёт её сам.
+[profile.dev.package."*"]
+opt-level = 3
