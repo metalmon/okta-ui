@@ -28,7 +28,12 @@ use std::path::Path;
 #[test]
 fn neither_sources_nor_examples_name_our_hosts() {
     const FORBIDDEN: [&str; 8] = [
-        "oktaplus",
+        // Домен, а не правообладатель. Голым словом `oktaplus` здесь стоять
+        // нельзя: открытый репозиторий под Apache-2.0 ОБЯЗАН называть владельца
+        // авторских прав, и `LICENSE` с `NOTICE` законно несут «Copyright 2026
+        // OktaPlus». Сторож с голым словом падал на них же — поймал это CI
+        // первым же прогоном после публикации, 22.12.2026.
+        "oktaplus.ru",
         "okta.local",
         "keytab",
         "voltd",
