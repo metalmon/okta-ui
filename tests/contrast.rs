@@ -18,10 +18,7 @@ const FLOOR: f64 = 4.5;
 
 /// Пары «надпись на сплошном блоке», обе половины: там, где подложка — сама
 /// роль состояния, а надпись — её `foreground`.
-const PAIRS: [(&str, &str); 9] = [
-    ("foreground", "background"),
-    ("muted.foreground", "background"),
-    ("muted.foreground", "muted.background"),
+const PAIRS: [(&str, &str); 6] = [
     ("accent.foreground", "accent.background"),
     ("primary.foreground", "primary.background"),
     ("success.foreground", "success.background"),
@@ -38,6 +35,26 @@ const PAIRS: [(&str, &str); 9] = [
 /// (`group_box` — роль под карточку, см. `src/theme.rs`) и подложка
 /// выбранной или наведённой строки (`accent`).
 const GROUNDS: [&str; 3] = ["background", "group_box.background", "accent.background"];
+
+/// Ступени текста — роли, которыми рисуют сам текст, а не заливку.
+///
+/// `DESIGN.md` обещает три: `fg`, `muted-fg` и приглушённую подпись `dim`.
+/// Третьей в файле темы нет — ни ключа в `theme/okta.json`, ни поля в
+/// `ThemeConfigColors` для неё не заведено, — так что мерим те две, что
+/// реально существуют.
+const TEXT_STEPS: [&str; 2] = ["foreground", "muted.foreground"];
+
+/// Пять подложек, которые `DESIGN.md` обещает для ступеней текста: окно,
+/// карточка (`group_box`), панель (`popover`), приглушённая (`muted`) и
+/// подложка выбранного (`accent`). Отдельно от `GROUNDS` ниже: там подложек
+/// под чип ровно три, здесь — все пять из обещания.
+const TEXT_GROUNDS: [&str; 5] = [
+    "background",
+    "group_box.background",
+    "popover.background",
+    "muted.background",
+    "accent.background",
+];
 
 /// Чернила состояний. Самая тесная пара ящика нашлась именно здесь — `ok` на
 /// подложке выбранного, — и до 22.12.2026 ни одна проба её не мерила: пары
@@ -81,6 +98,7 @@ fn role<'a>(colors: &'a ThemeConfigColors, name: &str) -> &'a str {
         "group_box.background" => &colors.group_box,
         "info.foreground" => &colors.info_foreground,
         "info.background" => &colors.info,
+        "popover.background" => &colors.popover,
         "muted.foreground" => &colors.muted_foreground,
         "muted.background" => &colors.muted,
         "accent.foreground" => &colors.accent_foreground,
@@ -117,6 +135,13 @@ fn every_text_on_its_ground_clears_the_floor_in_both_halves() {
     for theme in &set.themes {
         for (fg_name, bg_name) in PAIRS {
             check(&theme.name, fg_name, bg_name, &theme.colors);
+        }
+        // Ступени текста — на всех пяти подложках, которые обещает DESIGN.md,
+        // не на тех трёх, что были видны прежде.
+        for step in TEXT_STEPS {
+            for ground in TEXT_GROUNDS {
+                check(&theme.name, step, ground, &theme.colors);
+            }
         }
         // Чернила состояния на подложке органа — та самая пара, которой проба
         // не видела, пока мерила только сплошной блок.
