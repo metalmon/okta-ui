@@ -11,6 +11,8 @@ use gpui::{
 use std::time::Duration;
 use gpui_component::{h_flex, scroll::ScrollableElement, v_flex, ActiveTheme};
 
+use crate::theme::height::TITLE_BAR;
+
 /// Рейка: выверено по отрисовке, в спеке то же число.
 pub const RAIL: f32 = 252.;
 
@@ -44,6 +46,10 @@ const MEASURE_SHARE: f32 = 0.82;
 const GUTTER: f32 = 32.;
 /// Отбивка висячей панели от краёв окна (`.float`: top 46, bottom 14).
 const PANEL_INSET: f32 = 14.;
+/// Отбивка верха панели от полосы заголовка: при ней содержимое середины и
+/// верх панели во второй компоновке начинаются на одной линии (замысел окна,
+/// раздел «Панель»).
+const PANEL_TOP_INSET: f32 = 16.;
 /// Место, которое середина держит под панель (`.work.detail .body`:
 /// `padding-right:362px` — панель плюс зазор).
 const PANEL_RESERVE: f32 = 24.;
@@ -129,6 +135,11 @@ pub struct Layout {
     /// Это поле и есть ответ на вопрос «уступает панель или содержимое»:
     /// отрисовка спрашивает его, а не считает заново.
     pub reserve: f32,
+    /// Высота полосы заголовка. Во второй компоновке вкладки живут в ней, и
+    /// рейки нет вовсе.
+    pub head: f32,
+    /// Верх панели, отсчитанный от полосы заголовка: `head + PANEL_TOP_INSET`.
+    pub panel_top: f32,
 }
 
 /// Висячая панель: вынужденная (`Fitted` — не хватило ширины на колонку) или
@@ -173,12 +184,16 @@ pub fn layout_with(
         0.
     };
     let work = (viewport - rail - reserve).max(FLOOR);
+    let head: f32 = TITLE_BAR.into();
+    let panel_top = head + PANEL_TOP_INSET;
     Layout {
         rail,
         panel,
         floats,
         work,
         reserve,
+        head,
+        panel_top,
     }
 }
 
@@ -321,6 +336,18 @@ mod tests {
         // не падала при его снятии. Беру 600: порог реально работает.
         let r = layout_with(560., None, Some(600.), PanelMode::Over);
         assert!(r.panel <= 560. - PANEL_INSET);
+    }
+
+    #[test]
+    fn without_a_rail_the_head_carries_the_tabs() {
+        let r = layout_with(680., None, Some(400.), PanelMode::Over);
+        assert_eq!(r.head, 44., "полоса заголовка — height::TITLE_BAR");
+    }
+
+    #[test]
+    fn the_panel_starts_below_the_head() {
+        let r = layout_with(680., None, Some(400.), PanelMode::Over);
+        assert!(r.panel_top >= r.head, "верх панели не залезает на полосу заголовка");
     }
 
     #[test]
