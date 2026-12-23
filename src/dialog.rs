@@ -239,4 +239,38 @@ mod tests {
             "отмена — законный исход, и у неё своё слово"
         );
     }
+
+    /// `apply` требует настоящий `gpui_component::dialog::Dialog`
+    /// (`Dialog::new` берёт `&mut App` ради `FocusHandle`), а значит и
+    /// настоящий контекст — тот же, что заведён для проб темы (`theme.rs`,
+    /// `#[gpui::test]`/`TestAppContext`). Паника ловится вручную
+    /// (`catch_unwind`), а не атрибутом `#[should_panic]`: `gpui::test`
+    /// разворачивает тело в свой собственный `#[test]`-обвес
+    /// (`gpui-pre-macros`, `test.rs`), и как он поведёт себя с чужим
+    /// `#[should_panic]` поверх — отдельный вопрос, который эта проба не
+    /// обязана решать за него.
+    #[gpui::test]
+    fn an_unnotified_close_panics_in_debug(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            let dialog = gpui_component::dialog::Dialog::new(cx);
+
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                Dialog::new("x", "y").apply(dialog)
+            }));
+
+            let panic = result.expect_err(
+                "без on_close debug_assert обязан поднять панику — диалог закрылся бы молча",
+            );
+            let message = panic
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_default();
+            assert!(
+                message.contains("у диалога нет on_close"),
+                "паника случилась, но не та: {message}"
+            );
+        });
+    }
 }
