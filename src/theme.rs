@@ -18,7 +18,9 @@
 //! вопросом, она молча поедет на чужом или выведенном значении.
 
 use gpui::{px, App};
-use gpui_component::{Theme, ThemeConfigColors, ThemeMode, ThemeRegistry, ThemeSet};
+use gpui_component::{
+    try_parse_background, Theme, ThemeConfig, ThemeMode, ThemeRegistry, ThemeSet,
+};
 use serde_json::Value;
 use std::borrow::Cow;
 
@@ -80,41 +82,71 @@ pub fn install(cx: &mut App) -> Result<(), String> {
 ///
 /// Неназванное остаётся ящиковым — наложение не обязано везти шестьдесят
 /// цветов, чтобы сдвинуть один. Названная половина ищется по имени
-/// ([`LIGHT`]/[`DARK`]), а не по порядку; неизвестное имя половины и
-/// неизвестный ключ цвета возвращаются отказом со словами, а не глотаются
-/// молча: опечатка в ключе иначе доехала бы до окна тишиной.
+/// ([`LIGHT`]/[`DARK`]), а не по порядку.
+///
+/// **Молча не проглатывается ничего.** Отказом со словами возвращаются:
+/// неизвестный ключ на любой глубине (`colours` рядом с `colors`,
+/// `primery.background` внутри него, `theme` вместо `themes`), неизвестное имя
+/// половины, явная пустота (`null`) на месте значения, негодное значение цвета
+/// (`"FACC1F"` без решётки) и наложение, не назвавшее ни одной половины.
+/// Каждый из этих случаев иначе доехал бы до окна тишиной и ящиковым — а то и
+/// умолчальным для набора — видом, и причину после этого не узнать.
 ///
 /// Отказ наложения палитру не отменяет: ящиковая ставится всё равно, и уже
 /// поверх неё отказ уезжает словами — довод тот же, что у шрифтов в докстроке
 /// [`install`], и порядок внутри тот же.
+///
+/// **Звать можно не один раз**: вид берётся из разобранной здесь палитры, а не
+/// из склада тем, поэтому `install(cx)` на старте и `install_with(cx,
+/// Some(…))` после чтения настроек — рабочая раскладка, и второй зов доезжает.
+/// Сам склад (`ThemeRegistry`) при этом остаётся с той записью, что попала в
+/// него первой: заменять записи набор не умеет
+/// (`gpui-component-0.7.3/src/theme/registry.rs:154`). Живому виду это
+/// безразлично, а вот список склада после второго зова покажет палитру первого
+/// — если приложение этот список кому-то показывает, пусть знает.
 pub fn install_with(cx: &mut App, overlay: Option<&str>) -> Result<(), String> {
     let shrifty = cx
         .text_system()
         .add_fonts(vec![Cow::Borrowed(GOLOS), Cow::Borrowed(JETBRAINS)])
         .map_err(|e| format!("шрифты не загружены, набор будет системным: {e}"));
 
-    let (json, nalozheno): (Cow<str>, Result<(), String>) =
+    // Паника на разборе вшитого файла намеренна: он попадает в двоичный на
+    // сборке, и целость обеих половин с обоими именами сторожат пробы
+    // `tests/theme_file.rs` — сломаться разбор может только правкой самого
+    // файла, и тогда лучше сразу и громко. Приём и довод те же, что в
+    // `common/src/gui.rs` 1c-connect.
+    let yashchikovaya = || serde_json::from_str::<ThemeSet>(THEME_JSON).expect("theme json");
+    let (set, nalozheno): (ThemeSet, Result<(), String>) =
         match overlay.map(|extra| overlay_onto(THEME_JSON, extra)) {
-            None => (Cow::Borrowed(THEME_JSON), Ok(())),
-            // Обратно в строку, а не в обход склада тем: половины обязаны
-            // попасть в `ThemeRegistry` под своими именами одинаково — и со
-            // наложением, и без него.
-            Some(Ok(set)) => (
-                Cow::Owned(serde_json::to_string(&set).expect("theme json")),
-                Ok(()),
-            ),
-            Some(Err(e)) => (Cow::Borrowed(THEME_JSON), Err(e)),
+            None => (yashchikovaya(), Ok(())),
+            Some(Ok(set)) => (set, Ok(())),
+            Some(Err(e)) => (yashchikovaya(), Err(e)),
         };
 
-    // Паника здесь намеренна: файл вшит в двоичный на сборке, и целость обеих
-    // половин с обоими именами сторожат пробы `tests/theme_file.rs` —
-    // сломаться разбор может только правкой самого файла, и тогда лучше
-    // сразу и громко. Приём и довод те же, что в `common/src/gui.rs`
-    // 1c-connect.
-    let reg = ThemeRegistry::global_mut(cx);
-    reg.load_themes_from_str(&json).expect("theme json");
-    let light = reg.themes()[LIGHT].clone();
-    let dark = reg.themes()[DARK].clone();
+    // Половины берутся из разобранного набора, а НЕ из склада тем: склад
+    // держит ту запись, что попала в него первой, и заменить её он не умеет
+    // (`if !self.themes.contains_key(&theme.name)`,
+    // `gpui-component-0.7.3/src/theme/registry.rs:154`). Читай мы половины
+    // оттуда — второй зов `install_with` с наложением молча не доехал бы: вид
+    // остался бы тем, что поставил первый зов.
+    //
+    // Здесь паника по той же причине, что выше: сериализуется уже разобранный
+    // `ThemeSet`, и отказать `to_string` на нём нечем.
+    let json = serde_json::to_string(&set).expect("theme json");
+    ThemeRegistry::global_mut(cx)
+        .load_themes_from_str(&json)
+        .expect("theme json");
+
+    let polovina = |name: &str| {
+        set.themes
+            .iter()
+            .find(|t| t.name.as_ref() == name)
+            .cloned()
+            .map(std::rc::Rc::new)
+            .unwrap_or_else(|| panic!("половина {name:?} в палитре"))
+    };
+    let light = polovina(LIGHT);
+    let dark = polovina(DARK);
 
     // Через `update`, а не `global_mut`: он же приводит в согласие смысловые
     // метки и основу набора (`sync_base`) и просит перерисовку. Мимо него
@@ -152,36 +184,57 @@ pub fn install_with(cx: &mut App, overlay: Option<&str>) -> Result<(), String> {
 /// `ThemeSet`, и второго механизма заводить не надо. Полем за полем вышло бы
 /// две с лишним сотни строк — список имён, который уже есть у набора.
 ///
-/// Неизвестный ключ цвета ловится не `deny_unknown_fields` (его на
-/// `ThemeConfigColors` нет, и снаружи он не навешивается), а сверкой с
-/// перечнем, который отдаёт сам набор: пустые `ThemeConfigColors`
-/// сериализуются КАЖДЫМ своим именем — ни одно поле не помечено
-/// `skip_serializing_if`. Второй меры того же перечня здесь нет.
+/// Неизвестный ключ ловится не `deny_unknown_fields` (ни на `ThemeSet`, ни на
+/// `ThemeConfig`, ни на `ThemeConfigColors` его нет, а снаружи он не
+/// навешивается), а сверкой с образцом, который отдаёт сам набор: пустые
+/// `ThemeSet`/`ThemeConfig`/`ThemeConfigColors` сериализуются КАЖДЫМ своим
+/// именем — ни одно поле не помечено `skip_serializing_if`. Второй меры того
+/// же перечня здесь нет, и сверяется ВСЯ глубина наложения, а не одни ключи
+/// внутри `colors`: `{"theme":[…]}` и половина с ключом `colours` — такая же
+/// немая опечатка, как `primery.background`, и отказ у них один.
+///
+/// Значения цветов тоже сверяются, и той же дверью, какой их потом разбирает
+/// набор (`try_parse_background` — он же принимает и простой цвет, и
+/// переливы). Без этого `"FACC1F"` без решётки доехало бы до
+/// `try_parse_color(value).unwrap_or(default_theme.…)`
+/// (`gpui-component-0.7.3/src/theme/schema.rs:693`) и окно получило бы
+/// умолчание НАБОРА — даже не ящиковое значение.
 fn overlay_onto(base: &str, extra: &str) -> Result<ThemeSet, String> {
     let mut svod: Value =
         serde_json::from_str(base).map_err(|e| format!("палитра ящика не разобрана: {e}"))?;
     let extra: Value =
         serde_json::from_str(extra).map_err(|e| format!("наложение не разобрано: {e}"))?;
 
-    let izvestnye = match serde_json::to_value(ThemeConfigColors::default()) {
-        Ok(Value::Object(m)) => m,
-        _ => return Err("перечень ключей цвета не получен у набора".into()),
-    };
+    let obrazets_nabora = serde_json::to_value(ThemeSet::default())
+        .map_err(|e| format!("образец имён не получен у набора: {e}"))?;
+    let obrazets_poloviny = serde_json::to_value(ThemeConfig::default())
+        .map_err(|e| format!("образец имён не получен у набора: {e}"))?;
+    sverit_imena(&extra, &obrazets_nabora, "")?;
 
-    for half in extra["themes"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
+    let halves = extra["themes"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    if halves.is_empty() {
+        // Наложение, не назвавшее ни одной половины, — это не «оставить как
+        // есть», а не доехавшая настройка: вид будет ящиковым, и причину
+        // приложению никто больше не скажет.
+        return Err("наложение не называет ни одной половины".into());
+    }
+
+    for half in halves {
+        sverit_imena(half, &obrazets_poloviny, "")?;
+
         let name = half["name"]
             .as_str()
             .ok_or_else(|| "у половины наложения нет имени".to_string())?
             .to_string();
 
-        for key in half["colors"]
-            .as_object()
-            .into_iter()
-            .flatten()
-            .map(|(k, _)| k)
-        {
-            if !izvestnye.contains_key(key) {
-                return Err(format!("наложение называет неизвестный ключ цвета: {key}"));
+        for (key, value) in half["colors"].as_object().into_iter().flatten() {
+            let text = value
+                .as_str()
+                .ok_or_else(|| format!("цвет {key} назван не строкой: {value}"))?;
+            if try_parse_background(text).is_err() {
+                return Err(format!(
+                    "наложение называет негодный цвет: {key} = {text:?}"
+                ));
             }
         }
 
@@ -198,6 +251,34 @@ fn overlay_onto(base: &str, extra: &str) -> Result<ThemeSet, String> {
     }
 
     serde_json::from_value(svod).map_err(|e| format!("сведённая палитра не разобрана: {e}"))
+}
+
+/// Сверяет имена ключей `uzel` с именами `obrazets` — пустого экземпляра того
+/// же типа, сериализованного набором, — и идёт вглубь, пока образец отвечает
+/// картой.
+///
+/// Пустота (`null`) отказывается наравне с опечаткой: явный `null` в наложении
+/// не «оставляет базовое», а затирает его в `None`, и набор подставляет на это
+/// место своё умолчание — то есть тихо уводит вид дальше от ящикового, чем
+/// любая опечатка.
+fn sverit_imena(uzel: &Value, obrazets: &Value, put: &str) -> Result<(), String> {
+    let (Value::Object(nazvano), Value::Object(izvestno)) = (uzel, obrazets) else {
+        return Ok(());
+    };
+
+    for (key, value) in nazvano {
+        let Some(obrazets) = izvestno.get(key) else {
+            return Err(format!("наложение называет неизвестный ключ: {put}{key}"));
+        };
+        if value.is_null() {
+            return Err(format!(
+                "наложение называет ключ {put}{key} пустотой — так базовое значение стирается в умолчание набора"
+            ));
+        }
+        sverit_imena(value, obrazets, &format!("{put}{key}."))?;
+    }
+
+    Ok(())
 }
 
 /// Кладёт `from` поверх `into`: карты сводятся ключ за ключом вглубь, всё
@@ -277,7 +358,7 @@ pub fn mode(choice: ThemeMode, cx: &mut App) {
 mod tests {
     use super::*;
     use gpui::{rgb, Hsla, Rgba, TestAppContext};
-    use gpui_component::{ActiveTheme, ThemeConfig};
+    use gpui_component::{try_parse_color, ActiveTheme};
 
     /// Только для проб: производство цвет у чисел больше не берёт (находка 3
     /// ревью задачи 4) — числа здесь нужны лишь затем, чтобы сверить
@@ -355,8 +436,19 @@ mod tests {
     /// `src/theme/schema.rs`).
     const OVERLAY: &str = r##"{"themes":[{"name":"Okta Light","mode":"light","colors":{"primary.background":"#FACC1F"}}]}"##;
 
+    /// Ящиковая палитра, разобранная отдельно от сведения.
+    ///
+    /// Сверять «неназванное осталось ящиковым» надо с НЕЙ, а не с числом,
+    /// переписанным сюда из `theme/okta.json`: число совпало бы и с тем, что
+    /// сведение вовсе ничего не взяло из базы, а подставило похожее. Проба
+    /// обязана спрашивать, откуда значение, а не только какое оно.
+    fn yashchikovaya() -> ThemeSet {
+        serde_json::from_str(THEME_JSON).expect("ящиковая палитра разбирается")
+    }
+
     #[test]
     fn an_overlay_changes_only_what_it_names() {
+        let base = yashchikovaya();
         let set = overlay_onto(THEME_JSON, OVERLAY).unwrap();
         let light = half(&set, LIGHT);
 
@@ -366,20 +458,29 @@ mod tests {
             "названное берётся из наложения"
         );
         assert_eq!(
-            light.colors.background.as_deref(),
-            Some("#F5F2EE"),
-            "неназванное остаётся ящиковым"
+            light.colors.background,
+            half(&base, LIGHT).colors.background,
+            "неназванное остаётся ящиковым — тем самым значением, что в базе"
         );
     }
 
     #[test]
     fn an_overlay_of_one_half_leaves_the_other_whole() {
+        let base = yashchikovaya();
         let set = overlay_onto(THEME_JSON, OVERLAY).unwrap();
 
+        // Сперва — что наложение вообще легло. Без этого проба ниже прошла бы
+        // и на сведении, которое возвращает базу нетронутой.
+        assert_ne!(
+            half(&set, LIGHT).colors.primary,
+            half(&base, LIGHT).colors.primary,
+            "названная половина обязана была смениться"
+        );
+
         assert_eq!(
-            half(&set, DARK).colors.background.as_deref(),
-            Some("#1C1A17"),
-            "тёмную половину наложение не называло"
+            serde_json::to_value(half(&set, DARK)).unwrap(),
+            serde_json::to_value(half(&base, DARK)).unwrap(),
+            "тёмную половину наложение не называло — она обязана совпасть с базой целиком"
         );
     }
 
@@ -411,6 +512,78 @@ mod tests {
         assert!(err.contains("Okta Lite"), "отказ называет половину: {err}");
     }
 
+    /// Опечатка МИМО `colors` немее всех: `ThemeSet` и `ThemeConfig` оба под
+    /// `#[serde(default)]`, и `theme` вместо `themes` или `colours` вместо
+    /// `colors` разобрались бы в пустое наложение — `Ok` и ящиковый вид без
+    /// единого слова.
+    #[test]
+    fn a_key_misspelled_outside_colours_is_refused_too() {
+        for (nalozhenie, slovo) in [
+            (
+                r##"{"theme":[{"name":"Okta Light","colors":{"primary.background":"#FACC1F"}}]}"##,
+                "theme",
+            ),
+            (
+                r##"{"themes":[{"name":"Okta Light","colours":{"primary.background":"#FACC1F"}}]}"##,
+                "colours",
+            ),
+            (
+                r##"{"themes":[{"name":"Okta Light","colors":{"primary.background":"#FACC1F"},"radius.large":8}]}"##,
+                "radius.large",
+            ),
+        ] {
+            let err = overlay_onto(THEME_JSON, nalozhenie).unwrap_err();
+            assert!(err.contains(slovo), "отказ называет ключ {slovo}: {err}");
+        }
+    }
+
+    /// Наложение, не назвавшее ни одной половины, — не «оставить как есть», а
+    /// не доехавшая настройка.
+    #[test]
+    fn an_overlay_that_names_no_half_is_refused() {
+        for nalozhenie in ["{}", r#"{"themes":[]}"#] {
+            let err = overlay_onto(THEME_JSON, nalozhenie).unwrap_err();
+            assert!(
+                err.contains("половин"),
+                "отказ говорит, чего не хватает: {err}"
+            );
+        }
+    }
+
+    /// Негодное ЗНАЧЕНИЕ немо иначе: имя верное, и набор, не разобрав его,
+    /// подставит своё умолчание (`try_parse_color(value).unwrap_or(default_theme…)`,
+    /// `schema.rs:693`) — вид уедет даже не к ящиковому, а к чужому.
+    #[test]
+    fn a_colour_that_does_not_parse_is_refused() {
+        let err = overlay_onto(
+            THEME_JSON,
+            r##"{"themes":[{"name":"Okta Light","colors":{"primary.background":"FACC1F"}}]}"##,
+        )
+        .unwrap_err();
+
+        assert!(
+            err.contains("FACC1F"),
+            "отказ называет негодное значение: {err}"
+        );
+    }
+
+    /// Явная пустота затирает базовое значение в `None`, а на `None` набор
+    /// кладёт СВОЁ умолчание — это дальше от ящикового вида, чем любая
+    /// опечатка, и уж точно не «оставить как было».
+    #[test]
+    fn an_explicit_emptiness_is_refused() {
+        let err = overlay_onto(
+            THEME_JSON,
+            r##"{"themes":[{"name":"Okta Light","colors":{"primary.background":null}}]}"##,
+        )
+        .unwrap_err();
+
+        assert!(
+            err.contains("primary.background"),
+            "отказ называет ключ, названный пустотой: {err}"
+        );
+    }
+
     /// Сведённая палитра обязана доехать до органов, а не остаться в
     /// `ThemeSet`: по пути она ещё раз сериализуется в строку для склада тем
     /// (`ThemeRegistry`), и сверка формы этого круга не видит — вид видит
@@ -428,8 +601,46 @@ mod tests {
             );
             assert_eq!(
                 cx.theme().background,
-                c(0xf5f2ee),
-                "неназванное наложением осталось ящиковым"
+                try_parse_color(
+                    half(&yashchikovaya(), LIGHT)
+                        .colors
+                        .background
+                        .as_deref()
+                        .expect("ящиковая палитра называет фон")
+                )
+                .expect("ящиковый фон разбирается"),
+                "неназванное наложением осталось тем самым значением, что в базе"
+            );
+        });
+    }
+
+    /// Второй зов обязан доехать. Склад тем держит запись, попавшую в него
+    /// первой, и заменить её не умеет (`registry.rs:154`), поэтому вид берётся
+    /// из разобранной палитры, а не из склада: иначе раскладка «`install` на
+    /// старте, `install_with` после чтения настроек» молча оставила бы
+    /// приложение с ящиковым видом.
+    #[gpui::test]
+    fn a_second_install_with_an_overlay_still_reaches_the_organs(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            let _ = install(cx);
+
+            let _ = install_with(cx, Some(OVERLAY));
+
+            assert_eq!(
+                cx.theme().primary,
+                c(0xfacc1f),
+                "наложение второго зова обязано доехать до органа"
+            );
+
+            // Та же мера с другой стороны, и она же — замер довода из
+            // докстроки: склад после второго зова держит палитру ПЕРВОГО.
+            // Читай `install_with` половины оттуда, как читал до этой правки,
+            // проба выше была бы красной.
+            assert_eq!(
+                ThemeRegistry::global(cx).themes()[LIGHT].colors.primary,
+                half(&yashchikovaya(), LIGHT).colors.primary,
+                "склад заменять записи не умеет (registry.rs:154) — оттуда вид и не берётся"
             );
         });
     }
