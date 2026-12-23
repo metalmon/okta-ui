@@ -24,7 +24,6 @@ use gpui_component::{
     h_flex,
     input::{Input, InputState},
     select::{Select, SelectState},
-    sidebar::{Sidebar, SidebarGroup, SidebarMenu, SidebarMenuItem},
     tab::TabBar,
     v_flex, ActiveTheme, Icon, IndexPath, Root, ThemeMode, TitleBar, WindowExt,
 };
@@ -185,89 +184,62 @@ impl Render for Rail {
         let now = self.current.read(cx).now;
         let collapsed = rail_collapsed(self.open.read(cx).0, window);
         let open = self.open.clone();
-        // Своя шапка, а не `Sidebar::header`: тот отбивает её сверху на 12
-        // (на 8 у свёрнутой), и кнопка вставала ниже стрелок хода. Ряд
-        // ростом ровно с полосу заголовка держит их на одной линии.
-        v_flex()
-            .size_full()
-            // Подложка рейки идёт от самого верха: полоса заголовка
-            // начинается правее неё, и шапка рейки — часть рейки, а не
-            // продолжение полосы.
-            .bg(cx.theme().sidebar)
-            .child(
-                h_flex()
-                    .w_full()
-                    .h(theme::height::TITLE_BAR)
-                    // Одно поле от края на всё окно — `theme::space::EDGE`.
-                    .px(theme::space::EDGE)
-                    .items_center()
-                    .child(
-                        IconButton::bare("rail-toggle", "icons/panel-left.svg").on_click(
-                            move |_, _, cx| {
-                                open.update(cx, |o, cx| {
-                                    o.0 = !o.0;
-                                    cx.notify();
-                                });
-                            },
-                        ),
-                    ),
-            )
-            .child(div().flex_1().min_h_0().child(
-        Sidebar::new("rail")
-            .collapsible(true)
-            .collapsed(collapsed)
-            // Внизу рейки — «кто и где»: по нему переключают площадку, и он
-            // же отвечает на вопрос «куда я сейчас смотрю». Список площадок —
-            // то же меню, что по трём точкам, только с отметкой выбранного и
-            // всплывает вверх: вниз ему некуда.
-            .footer(
-                div().w_full().child(
-                    okta_ui::Menu::new("sites")
-                        .up()
-                        .width(px(236.))
-                        .trigger(
-                            okta_ui::Who::new("who", "backend.srv.example.test")
-                                .note("срез на 14:32")
-                                // Свёрнутой рейке об этом надо СКАЗАТЬ: без
-                                // этого `Who` рисует адрес и срез целиком в
-                                // столбце шириной в значок, и они разваливаются
-                                // по букве в строку. Так зовёт его volt-window.
-                                .collapsed(collapsed)
-                                .icon("icons/server.svg"),
-                        )
-                        // Состав по чертежу (`mock-rail.html`, `.sites`):
-                        // площадки, черта, подробности и добавление. Отключения
-                        // в самом переключателе нет нарочно — рука уже в
-                        // движении, и разрушительное действие тут не место;
-                        // оно живёт в подробностях площадки.
-                        .choice("backend.srv.example.test", true, |_, _| {})
-                        .choice("pilot-28.example.test", false, |_, _| {})
-                        .choice("home-gpu.example.test", false, |_, _| {})
-                        .line()
-                        .item("Подробности площадки", |_, _| {})
-                        .item("Добавить площадку…", |_, _| {}),
-                ),
-            )
-            .child(
-                SidebarGroup::new("Органы").child(SidebarMenu::new().children(
-                    Screen::all().map(|(screen, name, icon)| {
-                        let current = self.current.clone();
-                        SidebarMenuItem::new(name)
-                            .icon(Icon::empty().path(icon))
-                            .label_style(
-                                gpui::StyleRefinement::default().text_size(theme::size::TITLE),
-                            )
-                            .active(screen == now)
-                            .on_click(move |_, _, cx| {
-                                current.update(cx, |c, cx| {
-                                    c.go(screen);
-                                    cx.notify();
-                                });
-                            })
-                    }),
-                )),
-            ),
-            ))
+
+        // Рейка — НАШ орган, а не чужой `Sidebar`: витрина обязана показывать
+        // то, что ящик отдаёт наружу. Собрано так же, как зовёт её volt-window.
+        let mut rail = okta_ui::Rail::new(collapsed).head(
+            okta_ui::RailItem::new("rail-toggle", "icons/panel-left.svg", "Свернуть рейку")
+                .on_click(move |_, _, cx| {
+                    open.update(cx, |o, cx| {
+                        o.0 = !o.0;
+                        cx.notify();
+                    });
+                }),
+        );
+
+        rail = rail.group(
+            "Органы",
+            Screen::all()
+                .iter()
+                .map(|(screen, name, icon)| {
+                    let screen = *screen;
+                    let current = self.current.clone();
+                    okta_ui::RailItem::new(*name, *icon, *name)
+                        .active(screen == now)
+                        .on_click(move |_, _, cx| {
+                            current.update(cx, |c, cx| {
+                                c.go(screen);
+                                cx.notify();
+                            });
+                        })
+                })
+                .collect(),
+        );
+
+        // Внизу рейки — «кто и где»: по нему переключают площадку, и он же
+        // отвечает на вопрос «куда я сейчас смотрю». Список площадок — то же
+        // меню, что по трём точкам, только с отметкой выбранного и всплывает
+        // вверх: вниз ему некуда.
+        rail.foot(
+            okta_ui::Menu::new("sites")
+                .up()
+                .width(px(236.))
+                .trigger(
+                    okta_ui::Who::new("who", "backend.srv.example.test")
+                        .note("срез на 14:32")
+                        // Свёрнутой рейке об этом надо СКАЗАТЬ: без этого `Who`
+                        // рисует адрес и срез целиком в столбце шириной в
+                        // значок, и они разваливаются по букве в строку.
+                        .collapsed(collapsed)
+                        .icon("icons/server.svg"),
+                )
+                .choice("backend.srv.example.test", true, |_, _| {})
+                .choice("pilot-28.example.test", false, |_, _| {})
+                .choice("home-gpu.example.test", false, |_, _| {})
+                .line()
+                .item("Подробности площадки", |_, _| {})
+                .item("Добавить площадку…", |_, _| {}),
+        )
     }
 }
 

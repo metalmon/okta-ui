@@ -445,6 +445,13 @@ fn column(side: &Side, cx: &App) -> impl IntoElement {
             } else {
                 div()
                     .w_full()
+                    // Текст внутри — по середине. Соседние строки колонки
+                    // центрует `items_center`, но эта занимает ВСЮ ширину
+                    // колонки (иначе многоточию не с чего обрезать), и без
+                    // своего выравнивания она одна прижималась бы влево:
+                    // самоназвание съезжало из колонки, а отпечаток над ним
+                    // стоял по центру.
+                    .text_center()
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
@@ -476,28 +483,51 @@ impl RenderOnce for Ask {
         let deny_id = ElementId::from((self.id.clone(), "deny"));
         let allow_id = ElementId::from((self.id.clone(), "allow"));
 
+        // Строй экрана — четыре ГРУППЫ, а не семь равноудалённых строк. Пока
+        // отбивка была одна на всё (28), вопрос, раскладка, права и срок
+        // висели одинаково далеко друг от друга, и глазу не за что было
+        // зацепиться: что к чему относится, экран не говорил. Теперь:
+        // вопрос и строка очереди — вместе (8); раскладка отбита от вопроса
+        // (36); права стоят вплотную под раскладкой (14), потому что это
+        // прямое следствие того, что в колонках; срок и кнопки — отдельно
+        // внизу (32).
         v_flex()
             .size_full()
             .items_center()
             .justify_center()
-            .gap(px(28.))
+            .gap(px(32.))
             .px(px(48.))
             .py(px(40.))
             .child(
-                div()
-                    .text_size(crate::theme::size::SECTION)
-                    .font_weight(crate::theme::weight::HEADING)
-                    .child(self.said),
+                v_flex()
+                    .items_center()
+                    .gap(px(8.))
+                    // Текст вопроса не растягивается на всю ширину раздела:
+                    // строка в полтораста знаков читается хуже, чем в
+                    // семьдесят, а раздел бывает любой ширины.
+                    .max_w(px(640.))
+                    .child(
+                        div()
+                            .text_size(crate::theme::size::SECTION)
+                            .font_weight(crate::theme::weight::HEADING)
+                            .line_height(px(26.))
+                            .child(self.said),
+                    )
+                    .when_some(queue_line, |this, line| {
+                        this.child(
+                            div()
+                                .text_size(crate::theme::size::NOTE)
+                                .line_height(px(17.))
+                                .text_color(t.muted_foreground)
+                                .child(line),
+                        )
+                    }),
             )
-            .when_some(queue_line, |this, line| {
-                this.child(
-                    div()
-                        .text_size(crate::theme::size::NOTE)
-                        .text_color(t.muted_foreground)
-                        .child(line),
-                )
-            })
             .child(
+                v_flex()
+                    .items_center()
+                    .gap(px(14.))
+                    .child(
                 h_flex()
                     .items_start()
                     .gap(px(32.))
@@ -530,21 +560,32 @@ impl RenderOnce for Ask {
                         },
                     )
                     .when_some(right, |this, side| this.child(column(side, cx))),
+                    )
+                    .when_some(self.rights, |this, text| {
+                        this.child(
+                            div()
+                                .text_size(crate::theme::size::ITEM)
+                                .line_height(px(19.))
+                                .child(text),
+                        )
+                    }),
             )
-            .when_some(self.rights, |this, text| {
-                this.child(div().text_size(crate::theme::size::ITEM).child(text))
-            })
-            .when_some(self.deadline, |this, text| {
-                this.child(
-                    div()
-                        .text_size(crate::theme::size::NOTE)
-                        .text_color(t.muted_foreground)
-                        .child(text),
-                )
-            })
             .child(
-                h_flex()
-                    .gap(px(12.))
+                v_flex()
+                    .items_center()
+                    .gap(px(16.))
+                    .when_some(self.deadline, |this, text| {
+                        this.child(
+                            div()
+                                .text_size(crate::theme::size::NOTE)
+                                .line_height(px(17.))
+                                .text_color(t.muted_foreground)
+                                .child(text),
+                        )
+                    })
+                    .child(
+                        h_flex()
+                            .gap(px(12.))
                     .child(
                         crate::Button::new(deny_id, "Отклонить").when_some(
                             on_deny,
@@ -553,10 +594,13 @@ impl RenderOnce for Ask {
                             },
                         ),
                     )
-                    .child(crate::Button::new(allow_id, "Разрешить").primary().when_some(
-                        on_allow,
-                        |this, handler| this.on_click(move |e, window, cx| handler(e, window, cx)),
-                    )),
+                            .child(crate::Button::new(allow_id, "Разрешить").primary().when_some(
+                                on_allow,
+                                |this, handler| {
+                                    this.on_click(move |e, window, cx| handler(e, window, cx))
+                                },
+                            )),
+                    ),
             )
     }
 }
