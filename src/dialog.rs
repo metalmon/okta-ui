@@ -227,7 +227,10 @@ mod tests {
     #[test]
     fn an_action_brings_the_quiet_way_out_with_it() {
         let d = Dialog::new("Отозвать разрешение?").action(crate::Button::new("revoke", "Отозвать"));
-        assert!(d.has_foot(), "у действия есть подвал — решать есть что");
+        assert!(
+            d.has_foot(),
+            "без подвала у действия нет тихого выхода — отменить было бы нечем, кроме крестика и Esc, и путь отказа исчез бы с глаз"
+        );
         assert_eq!(
             d.cancel_label(),
             "Отмена",
