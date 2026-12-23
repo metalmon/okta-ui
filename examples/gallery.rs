@@ -159,6 +159,12 @@ struct RailOpen(bool);
 /// `Shell::panel_mode`), и шапку (`Chrome`).
 struct OverMode(bool);
 
+/// Наложена ли сейчас накладка палитры (`PRIMARY_OVERLAY`) — держит
+/// сущностью, чтобы кнопка в `Chrome` знала, что показать, и могла
+/// переключить вид туда-обратно через `theme::install_with`, а не только
+/// наложить его один раз на старте.
+struct Overlay(bool);
+
 /// Свёрнута ли рейка сейчас: по выбору человека или потому, что окно узкое.
 ///
 /// Правило о ширине одно на двоих — [`okta_ui::rail_fits`]. Узкому окну рейка
@@ -284,6 +290,7 @@ impl Render for Head {
 struct Chrome {
     current: Entity<Current>,
     over: Entity<OverMode>,
+    overlay: Entity<Overlay>,
 }
 
 impl Render for Chrome {
@@ -294,10 +301,12 @@ impl Render for Chrome {
         };
         let now = self.current.read(cx).now;
         let over = self.over.read(cx).0;
+        let overlaid = self.overlay.read(cx).0;
         let back = self.current.clone();
         let forward = self.current.clone();
         let goto = self.current.clone();
         let toggle_over = self.over.clone();
+        let toggle_overlay = self.overlay.clone();
 
         TitleBar::new()
             // Кнопки окна у набора прижаты к краю; отводим им то же поле,
@@ -366,6 +375,34 @@ impl Render for Chrome {
                                 cx.notify();
                             });
                         }),
+                )
+                // Накладка палитры туда-обратно: `install_with` зовётся
+                // заново на живом окне — вид правда меняется у всех
+                // `Button::primary()` сразу, а не только у «Разрешить» на
+                // «Вопросе», и возвращается назад тем же нажатием.
+                .child(
+                    IconButton::bare(
+                        "toggle-overlay",
+                        if overlaid {
+                            "icons/palette.svg"
+                        } else {
+                            "icons/droplet-off.svg"
+                        },
+                    )
+                    .on_click(move |_, _, cx| {
+                        let next = !overlaid;
+                        let result = okta_ui::theme::install_with(
+                            cx,
+                            if next { Some(PRIMARY_OVERLAY) } else { None },
+                        );
+                        if let Err(e) = result {
+                            println!("{e}");
+                        }
+                        toggle_overlay.update(cx, |o, cx| {
+                            o.0 = next;
+                            cx.notify();
+                        });
+                    }),
                 )
                 // Переключатель половины: виден всегда, в самой заметной
                 // полосе окна — владельцу незачем искать его по разделам.
@@ -1084,7 +1121,13 @@ impl Work {
                         });
                     })),
             )
-            .child(label("Диалог: обычный, поверх приглушённого окна", cx))
+            .child(label(
+                "Диалог: обычный, поверх приглушённого окна — откройте сначала панель \
+                 справа (кнопка выше), чтобы сравнить её крестик (наш `icons/x.svg`) с \
+                 крестиком диалога (набора) и увидеть приглушение на настоящем \
+                 содержимом, а не на пустом поле",
+                cx,
+            ))
             .child(
                 h_flex()
                     .gap(px(7.))
@@ -1130,12 +1173,16 @@ impl Work {
             )
     }
 
-    /// Экран «Вопрос»: `Ask` целиком, как он встаёт на раздел — не поверх
-    /// окна (закон экрана просит именно всё окно, а витрина держит рейку и
-    /// заголовок для навигации по себе же), и тем честнее: колонки стороны
-    /// жёсткие по 280 (`ask.rs`, `SIDE_COLUMN_WIDTH`), и с полями, зазорами
-    /// и стрелкой между ними экран просит около 700 px, а сжиматься не
-    /// умеет — здесь это видно по-настоящему, сузив окно или свернув рейку.
+    /// Экран «Вопрос»: `Ask`, как он встаёт на раздел — не поверх окна
+    /// (закон экрана просит именно всё окно, а витрина держит рейку и
+    /// заголовок для навигации по себе же). Показан ДВАЖДЫ нарочно: на всю
+    /// ширину раздела, где на развёрнутом окне места обычно хватает, и
+    /// следом — в полосе 560 px, где виден сам предел: колонки стороны
+    /// жёсткие по 280 (`ask.rs`, `SIDE_COLUMN_WIDTH`), и с полями, зазором
+    /// и стрелкой между ними экран просит около 700 px и сжиматься не
+    /// умеет. Один первый показ этого предела на развёрнутом окне не
+    /// докажет вовсе — второй стоит рядом специально, чтобы владелец увидел
+    /// предел, не подгоняя под него размер окна сам.
     fn ask_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(allowed) = self.ask_answered {
             return div()
@@ -1163,41 +1210,77 @@ impl Work {
                 .into_any_element();
         }
 
-        div()
-            .size_full()
+        // Общее содержимое заявки — своё у каждого показа (`Ask` не
+        // `Clone`), но один и тот же текст, чтобы отличался только предел,
+        // а не вопрос.
+        let ask = |id: &'static str| {
+            okta_ui::Ask::new(
+                id,
+                "Запрашивается разрешение подключиться к агентскому клиенту",
+            )
+            .side(okta_ui::Side {
+                who: Some(okta_ui::Computer::That),
+                print: "7f3a c91b 44de 0012".into(),
+                said_name: Some("Ноутбук Петрова".into()),
+                thing: "Агентский клиент".into(),
+            })
+            .side(okta_ui::Side {
+                who: Some(okta_ui::Computer::This),
+                print: "0000 1111 2222 3333".into(),
+                said_name: None,
+                thing: "Агенты".into(),
+            })
+            .toward(okta_ui::Toward::Left)
+            .rights("Сможет читать и запускать агентов на этом компьютере")
+            .deadline("Ответить нужно до 18:00")
+            .queued(1)
+        };
+
+        v_flex()
+            .pb(px(24.))
+            .gap_3()
+            .child(label(
+                "На всю ширину раздела — обычно места хватает, колонки не теснятся",
+                cx,
+            ))
             .child(
-                okta_ui::Ask::new(
-                    "ask-demo",
-                    "Запрашивается разрешение подключиться к агентскому клиенту",
-                )
-                .side(okta_ui::Side {
-                    who: Some(okta_ui::Computer::That),
-                    print: "7f3a c91b 44de 0012".into(),
-                    said_name: Some("Ноутбук Петрова".into()),
-                    thing: "Агентский клиент".into(),
-                })
-                .side(okta_ui::Side {
-                    who: Some(okta_ui::Computer::This),
-                    print: "0000 1111 2222 3333".into(),
-                    said_name: None,
-                    thing: "Агенты".into(),
-                })
-                .toward(okta_ui::Toward::Left)
-                .rights("Сможет читать и запускать агентов на этом компьютере")
-                .deadline("Ответить нужно до 18:00")
-                .queued(1)
-                .on_deny(cx.listener(|this, _, _, cx| {
-                    this.ask_answered = Some(false);
-                    cx.notify();
-                }))
-                // Закон окна просит жёлтую кнопку у «Разрешить» — жёлтой её
-                // делает накладка палитры зовущего (`theme::install_with`,
-                // см. `main`), а не сам орган: `Button::primary()` в ящике
-                // тёмный умолчанием.
-                .on_allow(cx.listener(|this, _, _, cx| {
-                    this.ask_answered = Some(true);
-                    cx.notify();
-                })),
+                div()
+                    .w_full()
+                    .h(px(480.))
+                    .border_1()
+                    .border_color(cx.theme().border.opacity(0.6))
+                    .rounded(cx.theme().radius)
+                    .flex()
+                    .child(
+                        ask("ask-demo")
+                            .on_deny(cx.listener(|this, _, _, cx| {
+                                this.ask_answered = Some(false);
+                                cx.notify();
+                            }))
+                            // Закон окна просит жёлтую кнопку у «Разрешить» —
+                            // жёлтой её делает накладка палитры зовущего
+                            // (`theme::install_with`, см. `main` и кнопку
+                            // палитры в шапке), а не сам орган:
+                            // `Button::primary()` в ящике тёмный умолчанием.
+                            .on_allow(cx.listener(|this, _, _, cx| {
+                                this.ask_answered = Some(true);
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(label(
+                "Та же заявка в полосе 560 px: колонки по 280 не сжимаются и уходят за край",
+                cx,
+            ))
+            .child(
+                div()
+                    .w(px(560.))
+                    .h(px(480.))
+                    .border_1()
+                    .border_color(cx.theme().danger.opacity(0.6))
+                    .rounded(cx.theme().radius)
+                    .flex()
+                    .child(ask("ask-demo-narrow")),
             )
             .into_any_element()
     }
@@ -1348,9 +1431,11 @@ fn main() {
                         )
                     }),
                 });
+                let overlay = cx.new(|_| Overlay(true));
                 let chrome = cx.new(|_| Chrome {
                     current: current.clone(),
                     over: over.clone(),
+                    overlay,
                 });
 
                 let gallery = cx.new(|cx| Gallery {
