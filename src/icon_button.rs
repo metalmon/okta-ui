@@ -11,7 +11,8 @@
 
 use gpui::{
     div, prelude::FluentBuilder, px, App, ClickEvent, ElementId, InteractiveElement, IntoElement,
-    ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window,
+    MouseButton, ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement,
+    Styled, Window,
 };
 use gpui_component::{ActiveTheme, Icon};
 use std::rc::Rc;
@@ -124,7 +125,15 @@ impl RenderOnce for IconButton {
             // он. Рамка стоит всегда и у не сфокусированной прозрачна - иначе
             // фокус сдвигал бы кнопку на пиксель.
             .when(enabled, |this| {
-                this.tab_index(0).focus(|s| s.border_color(t.ring))
+                this.tab_index(0)
+                    .focus(|s| s.border_color(t.ring))
+                    // Нажатие дальше кнопки не идёт. Полоса заголовка окна
+                    // ставит «тащить окно» на нажатие в любом своём месте и
+                    // трогается с первым же движением мыши: кнопку в ней
+                    // нажать было бы нельзя — дрогнувшая рука уводила бы
+                    // окно вместо нажатия. Приём и довод у набора те же
+                    // (`gpui-component`, кнопки управления окном).
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             })
             // Подсказка у кнопки со значком — её единственное имя. Берётся у
             // набора, как всплывание у `Menu`: это поведение окна, а не наше

@@ -228,6 +228,11 @@ impl Render for Rail {
                         .trigger(
                             okta_ui::Who::new("who", "backend.srv.example.test")
                                 .note("срез на 14:32")
+                                // Свёрнутой рейке об этом надо СКАЗАТЬ: без
+                                // этого `Who` рисует адрес и срез целиком в
+                                // столбце шириной в значок, и они разваливаются
+                                // по букве в строку. Так зовёт его volt-window.
+                                .collapsed(collapsed)
                                 .icon("icons/server.svg"),
                         )
                         // Состав по чертежу (`mock-rail.html`, `.sites`):
@@ -346,7 +351,16 @@ impl Render for Chrome {
                 // вовсе, и переключать раздел больше нечем, кроме как здесь.
                 .when(over, |this| {
                     this.child(
-                        div().pl(px(8.)).child(
+                        // Вкладки — чужой орган, и гасить нажатие за него
+                        // некому: без этого полоса заголовка увела бы окно
+                        // вместо переключения раздела. У наших кнопок то же
+                        // самое сделано внутри (`IconButton`).
+                        div()
+                            .pl(px(8.))
+                            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation()
+                            })
+                            .child(
                             TabBar::new("over-tabs")
                                 .segmented()
                                 .selected_index(

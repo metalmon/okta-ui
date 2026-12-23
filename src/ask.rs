@@ -510,8 +510,16 @@ impl RenderOnce for Ask {
                         self.toward.filter(|_| right.is_some()),
                         |this, toward| {
                             this.child(
+                                // Колонки выровнены по верху нарочно: отпечатки
+                                // обязаны стоять на одной строке, сколько бы
+                                // строк ни было у каждой. А стрелка к этому
+                                // выравниванию не относится — она стоит МЕЖДУ
+                                // колонками, и место ей по их середине, иначе
+                                // она читается как значок при подписи.
                                 div()
-                                    .pt(px(4.))
+                                    .self_stretch()
+                                    .flex()
+                                    .items_center()
                                     .text_color(t.muted_foreground)
                                     .child(
                                         Icon::empty()
