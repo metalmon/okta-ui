@@ -511,6 +511,14 @@ impl RenderOnce for Ask {
                             .text_size(crate::theme::size::SECTION)
                             .font_weight(crate::theme::weight::HEADING)
                             .line_height(px(26.))
+                            // По середине — как и всё на этом экране. Пока
+                            // вопрос был в одну строку, коробка жалась по
+                            // содержимому и `items_center` центровал её
+                            // целиком; с переносом коробка упирается в
+                            // предел ширины, и строки внутри без своего
+                            // выравнивания ложатся по левому краю — один
+                            // заголовок против всего остального.
+                            .text_center()
                             .child(self.said),
                     )
                     .when_some(queue_line, |this, line| {
@@ -518,6 +526,7 @@ impl RenderOnce for Ask {
                             div()
                                 .text_size(crate::theme::size::NOTE)
                                 .line_height(px(17.))
+                                .text_center()
                                 .text_color(t.muted_foreground)
                                 .child(line),
                         )
