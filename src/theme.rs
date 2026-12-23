@@ -18,7 +18,8 @@
 //! вопросом, она молча поедет на чужом или выведенном значении.
 
 use gpui::{px, App};
-use gpui_component::{Theme, ThemeMode, ThemeRegistry};
+use gpui_component::{Theme, ThemeConfigColors, ThemeMode, ThemeRegistry, ThemeSet};
+use serde_json::Value;
 use std::borrow::Cow;
 
 // Палитра обеих половин живёт одним носителем — `theme/okta.json`
@@ -71,10 +72,39 @@ const JETBRAINS: &[u8] = include_bytes!("../fonts/JetBrainsMono.ttf");
 /// набора — вместо своей, тёплой, с системным шрифтом поверх. Пробы на этот
 /// случай нет и быть не может: заставить `add_fonts` отказать в пробе нечем.
 pub fn install(cx: &mut App) -> Result<(), String> {
+    install_with(cx, None)
+}
+
+/// То же, что [`install`], плюс наложение: строка JSON той же формы, что
+/// `theme/okta.json`, в которой приложение называет ТОЛЬКО свои отличия.
+///
+/// Неназванное остаётся ящиковым — наложение не обязано везти шестьдесят
+/// цветов, чтобы сдвинуть один. Названная половина ищется по имени
+/// ([`LIGHT`]/[`DARK`]), а не по порядку; неизвестное имя половины и
+/// неизвестный ключ цвета возвращаются отказом со словами, а не глотаются
+/// молча: опечатка в ключе иначе доехала бы до окна тишиной.
+///
+/// Отказ наложения палитру не отменяет: ящиковая ставится всё равно, и уже
+/// поверх неё отказ уезжает словами — довод тот же, что у шрифтов в докстроке
+/// [`install`], и порядок внутри тот же.
+pub fn install_with(cx: &mut App, overlay: Option<&str>) -> Result<(), String> {
     let shrifty = cx
         .text_system()
         .add_fonts(vec![Cow::Borrowed(GOLOS), Cow::Borrowed(JETBRAINS)])
         .map_err(|e| format!("шрифты не загружены, набор будет системным: {e}"));
+
+    let (json, nalozheno): (Cow<str>, Result<(), String>) =
+        match overlay.map(|extra| overlay_onto(THEME_JSON, extra)) {
+            None => (Cow::Borrowed(THEME_JSON), Ok(())),
+            // Обратно в строку, а не в обход склада тем: половины обязаны
+            // попасть в `ThemeRegistry` под своими именами одинаково — и со
+            // наложением, и без него.
+            Some(Ok(set)) => (
+                Cow::Owned(serde_json::to_string(&set).expect("theme json")),
+                Ok(()),
+            ),
+            Some(Err(e)) => (Cow::Borrowed(THEME_JSON), Err(e)),
+        };
 
     // Паника здесь намеренна: файл вшит в двоичный на сборке, и целость обеих
     // половин с обоими именами сторожат пробы `tests/theme_file.rs` —
@@ -82,7 +112,7 @@ pub fn install(cx: &mut App) -> Result<(), String> {
     // сразу и громко. Приём и довод те же, что в `common/src/gui.rs`
     // 1c-connect.
     let reg = ThemeRegistry::global_mut(cx);
-    reg.load_themes_from_str(THEME_JSON).expect("theme json");
+    reg.load_themes_from_str(&json).expect("theme json");
     let light = reg.themes()[LIGHT].clone();
     let dark = reg.themes()[DARK].clone();
 
@@ -108,7 +138,79 @@ pub fn install(cx: &mut App) -> Result<(), String> {
 
     apply_scrollbar(cx);
 
-    shrifty
+    nalozheno.and(shrifty)
+}
+
+/// Сводит наложение `extra` с палитрой `base`: названное наложением берётся
+/// из него, неназванное остаётся базовым.
+///
+/// Сведение идёт над разобранным JSON, а не полем за полем. Так оно и
+/// задумано набором: `ThemeColor::apply_config`
+/// (`gpui-component-0.7.3/src/theme/schema.rs:682`) кладёт только те ключи,
+/// что в `ThemeConfigColors` оказались `Some`, а на месте `None` берёт
+/// значение основы — то есть наложение достаточно свести ДО разбора в
+/// `ThemeSet`, и второго механизма заводить не надо. Полем за полем вышло бы
+/// две с лишним сотни строк — список имён, который уже есть у набора.
+///
+/// Неизвестный ключ цвета ловится не `deny_unknown_fields` (его на
+/// `ThemeConfigColors` нет, и снаружи он не навешивается), а сверкой с
+/// перечнем, который отдаёт сам набор: пустые `ThemeConfigColors`
+/// сериализуются КАЖДЫМ своим именем — ни одно поле не помечено
+/// `skip_serializing_if`. Второй меры того же перечня здесь нет.
+fn overlay_onto(base: &str, extra: &str) -> Result<ThemeSet, String> {
+    let mut svod: Value =
+        serde_json::from_str(base).map_err(|e| format!("палитра ящика не разобрана: {e}"))?;
+    let extra: Value =
+        serde_json::from_str(extra).map_err(|e| format!("наложение не разобрано: {e}"))?;
+
+    let izvestnye = match serde_json::to_value(ThemeConfigColors::default()) {
+        Ok(Value::Object(m)) => m,
+        _ => return Err("перечень ключей цвета не получен у набора".into()),
+    };
+
+    for half in extra["themes"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
+        let name = half["name"]
+            .as_str()
+            .ok_or_else(|| "у половины наложения нет имени".to_string())?
+            .to_string();
+
+        for key in half["colors"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(k, _)| k)
+        {
+            if !izvestnye.contains_key(key) {
+                return Err(format!("наложение называет неизвестный ключ цвета: {key}"));
+            }
+        }
+
+        let gnezdo = svod["themes"]
+            .as_array_mut()
+            .and_then(|halves| {
+                halves
+                    .iter_mut()
+                    .find(|t| t["name"].as_str() == Some(&name))
+            })
+            .ok_or_else(|| format!("наложение называет неизвестную половину: {name}"))?;
+
+        slit(gnezdo, half);
+    }
+
+    serde_json::from_value(svod).map_err(|e| format!("сведённая палитра не разобрана: {e}"))
+}
+
+/// Кладёт `from` поверх `into`: карты сводятся ключ за ключом вглубь, всё
+/// прочее заменяется целиком.
+fn slit(into: &mut Value, from: &Value) {
+    match (into, from) {
+        (Value::Object(a), Value::Object(b)) => {
+            for (k, v) in b {
+                slit(a.entry(k.clone()).or_insert(Value::Null), v);
+            }
+        }
+        (a, b) => *a = b.clone(),
+    }
 }
 
 /// Вид полосы прокрутки: тонкая, в поле, цвет берёт `cx.theme()` (находка 3
@@ -175,7 +277,7 @@ pub fn mode(choice: ThemeMode, cx: &mut App) {
 mod tests {
     use super::*;
     use gpui::{rgb, Hsla, Rgba, TestAppContext};
-    use gpui_component::ActiveTheme;
+    use gpui_component::{ActiveTheme, ThemeConfig};
 
     /// Только для проб: производство цвет у чисел больше не берёт (находка 3
     /// ревью задачи 4) — числа здесь нужны лишь затем, чтобы сверить
@@ -232,6 +334,102 @@ mod tests {
                 LAST_SCROLLBAR_THUMB_WIDTH.with(|w| w.get()),
                 Some(px(3.)),
                 "mode() обязан заново положить наш бегунок после sync_base"
+            );
+        });
+    }
+
+    /// Половина берётся по имени, а не по порядку: тот же довод, что у
+    /// `both_halves_are_found_by_the_names_install_asks_for` в
+    /// `tests/theme_file.rs` — `ThemeSet::themes` это список, и порядок в
+    /// файле никто не обещал.
+    fn half<'a>(set: &'a ThemeSet, name: &str) -> &'a ThemeConfig {
+        set.themes
+            .iter()
+            .find(|t| t.name.as_ref() == name)
+            .unwrap_or_else(|| panic!("половина {name:?} в сведённой палитре"))
+    }
+
+    /// Наложение, каким его шлёт приложение: одно отличие, а не шестьдесят
+    /// цветов. Ключ `primary.background` ложится в поле `colors.primary` —
+    /// имя поля у набора короче ключа файла (`gpui-component-0.7.3`,
+    /// `src/theme/schema.rs`).
+    const OVERLAY: &str = r##"{"themes":[{"name":"Okta Light","mode":"light","colors":{"primary.background":"#FACC1F"}}]}"##;
+
+    #[test]
+    fn an_overlay_changes_only_what_it_names() {
+        let set = overlay_onto(THEME_JSON, OVERLAY).unwrap();
+        let light = half(&set, LIGHT);
+
+        assert_eq!(
+            light.colors.primary.as_deref(),
+            Some("#FACC1F"),
+            "названное берётся из наложения"
+        );
+        assert_eq!(
+            light.colors.background.as_deref(),
+            Some("#F5F2EE"),
+            "неназванное остаётся ящиковым"
+        );
+    }
+
+    #[test]
+    fn an_overlay_of_one_half_leaves_the_other_whole() {
+        let set = overlay_onto(THEME_JSON, OVERLAY).unwrap();
+
+        assert_eq!(
+            half(&set, DARK).colors.background.as_deref(),
+            Some("#1C1A17"),
+            "тёмную половину наложение не называло"
+        );
+    }
+
+    #[test]
+    fn an_unknown_key_is_refused_with_words() {
+        let err = overlay_onto(
+            THEME_JSON,
+            r##"{"themes":[{"name":"Okta Light","mode":"light","colors":{"primery.background":"#FACC1F"}}]}"##,
+        )
+        .unwrap_err();
+
+        assert!(
+            err.contains("primery.background"),
+            "отказ называет ключ: {err}"
+        );
+    }
+
+    /// Опечатка в имени половины — такая же немая беда, как опечатка в ключе:
+    /// молча добавленная третья половина никуда не доедет, и приложение
+    /// увидит ящиковый вид вместо своего.
+    #[test]
+    fn an_unknown_half_is_refused_with_words() {
+        let err = overlay_onto(
+            THEME_JSON,
+            r##"{"themes":[{"name":"Okta Lite","mode":"light","colors":{"primary.background":"#FACC1F"}}]}"##,
+        )
+        .unwrap_err();
+
+        assert!(err.contains("Okta Lite"), "отказ называет половину: {err}");
+    }
+
+    /// Сведённая палитра обязана доехать до органов, а не остаться в
+    /// `ThemeSet`: по пути она ещё раз сериализуется в строку для склада тем
+    /// (`ThemeRegistry`), и сверка формы этого круга не видит — вид видит
+    /// только то, что читает `cx.theme()`.
+    #[gpui::test]
+    fn an_overlay_reaches_what_the_organs_read(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            let _ = install_with(cx, Some(OVERLAY));
+
+            assert_eq!(
+                cx.theme().primary,
+                c(0xfacc1f),
+                "орган обязан увидеть цвет наложения"
+            );
+            assert_eq!(
+                cx.theme().background,
+                c(0xf5f2ee),
+                "неназванное наложением осталось ящиковым"
             );
         });
     }
