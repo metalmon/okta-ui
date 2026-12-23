@@ -88,7 +88,8 @@
         "accordion.background": "#FAF8F5",
         "drag.border": "#BFB4A3",
         "drop_target.background": "#EEEBE6",
-        "window.border": "#BFB4A3"
+        "window.border": "#BFB4A3",
+        "overlay": "#00000066"
       }
     },
     {
@@ -177,7 +178,8 @@
         "accordion.background": "#242120",
         "drag.border": "#5E5241",
         "drop_target.background": "#332E2A",
-        "window.border": "#5E5241"
+        "window.border": "#5E5241",
+        "overlay": "#00000094"
       }
     }
   ]
