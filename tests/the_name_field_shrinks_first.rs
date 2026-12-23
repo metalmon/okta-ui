@@ -10,7 +10,7 @@
 //!   `flex_1`, и именно оно, а не коробка, отжимает ✓ и ✕ за край панели).
 //!
 //! Органы не отрисовывают в пробах, поэтому сторож читает исходник
-//! `Panel::render`, ветку правки (`.when(renaming, …)`), а не саму мерy —
+//! `Panel::render`, ветку правки (`.when(renaming, …)`), а не саму меру —
 //! лишней меры на этот факт нет: держать её значением, которое никогда не
 //! читают иначе, как «верни true», значит завести пассажира.
 //!
@@ -63,11 +63,10 @@ fn renaming_branch() -> String {
         .split(".when(renaming, |this| {")
         .nth(1)
         .expect("у Panel::render есть ветка правки (.when(renaming, …))");
-    after
-        .split(".when_some(self.crumb,")
-        .next()
-        .expect("ветка правки кончается перед .when_some(self.crumb, …)")
-        .to_string()
+    let (branch, _) = after
+        .split_once(".when_some(self.crumb,")
+        .expect("ветка правки кончается перед .when_some(self.crumb, …)");
+    branch.to_string()
 }
 
 #[test]
