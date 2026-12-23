@@ -110,7 +110,7 @@ pub mod theme;
 /// орган ящика.
 pub use gpui_component::ThemeMode;
 
-pub use ask::{Ask, Side};
+pub use ask::{Ask, Computer, Side, Toward};
 pub use block::Block;
 pub use card::Card;
 pub use code::Code;
