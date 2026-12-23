@@ -83,6 +83,7 @@
 /// одном месте.
 pub type Handler = std::rc::Rc<dyn Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App)>;
 
+pub mod ask;
 mod block;
 mod card;
 mod code;
@@ -109,6 +110,7 @@ pub mod theme;
 /// орган ящика.
 pub use gpui_component::ThemeMode;
 
+pub use ask::{Ask, Side};
 pub use block::Block;
 pub use card::Card;
 pub use code::Code;
