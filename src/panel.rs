@@ -4,7 +4,8 @@
 //! пятнадцати разделов:
 //!
 //! - **шапка** — заголовок, подзаголовок, троеточие (если у панели есть меню)
-//!   и крестик закрытия. Крестик есть **всегда**;
+//!   и крестик закрытия. Крестик есть **всегда** — кроме правки имени,
+//!   читай ниже, почему он снят;
 //! - **содержимое** — своё у каждого раздела;
 //! - **подвал** — стрелка возврата слева, действие справа. Кнопка внизу
 //!   **одна**: перезапускать исправное незачем, и у таких панелей её нет
@@ -12,15 +13,76 @@
 //!
 //! Троеточие показывают только там, где меню есть: пустая кнопка обещает
 //! действия, которых нет.
+//!
+//! # Правка имени на месте
+//!
+//! Там, где панель умеет [`Panel::on_rename`], у заголовка три состояния:
+//! покой (просто имя), наведение (имя плюс значок правки — место под него
+//! занято всегда, он только скрыт, иначе заголовок прыгал бы при наведении)
+//! и правка (поле вместо имени, ✓ и ✕ вместо значка). Пока правка идёт,
+//! меню и крестик панели **сняты** — закрыть панель во время правки значит
+//! потерять её молча, и это держит [`Panel::shows_head_buttons`], а не
+//! обещание в докстроке.
+//!
+//! `Esc` в покое панели не её: окно уже прячет себя по этой клавише
+//! (`examples/gallery.rs`, `KeyBinding::new("escape", ClosePanel, …)`).
+//! [`Panel::key`] поэтому отвечает [`KeyAnswer::NotMine`], пока правки нет, и
+//! берёт клавишу на себя только во время неё.
+//!
+//! Поле — тот же носитель ввода, что у [`crate::Find`]: `Entity<InputState>`
+//! живёт у зовущего, [`Panel::name_field`] лишь привязывает к нему `Input`.
+//! Это отдельный факт от [`Panel::renaming`] — один говорит, идёт ли правка,
+//! другой — откуда берётся набранное; правка без привязанного поля тоже
+//! законна и остаётся прежним статичным показом имени.
 
 use gpui::{
-    div, prelude::FluentBuilder, px, AnyElement, App, ClickEvent, IntoElement, ParentElement,
-    RenderOnce, SharedString, Styled, Window,
+    div, prelude::FluentBuilder, px, AnyElement, App, ClickEvent, Entity, InteractiveElement,
+    IntoElement, Keystroke, ParentElement, RenderOnce, SharedString, Styled, Window,
 };
-use gpui_component::{h_flex, v_flex, ActiveTheme};
+use gpui_component::{
+    h_flex,
+    input::{Input, InputState},
+    v_flex, ActiveTheme,
+};
 use std::rc::Rc;
 
 type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+type RenameHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
+
+/// То, что уйдёт в `on_rename` при принятии: значение привязанного поля,
+/// если оно есть, иначе — прежнее имя.
+///
+/// Свободная функция, а не метод `Panel`: читается в момент клика по ✓, а
+/// тот живёт в `'static`-замыкании без доступа к `&self` — значение могло
+/// измениться уже после отрисовки, поэтому читать его нужно здесь, а не
+/// заранее. Так она же проверяется пробой напрямую, и это ровно то, что
+/// вызывает `render` — не параллельная копия того же решения.
+fn accepted_name(
+    field: Option<&Entity<InputState>>,
+    title: &SharedString,
+    cx: &App,
+) -> SharedString {
+    match field {
+        Some(state) => state.read(cx).value(),
+        None => title.clone(),
+    }
+}
+
+/// Ответ панели на клавишу: берёт ли она её на себя, и как.
+///
+/// Заведён отдельно от любых действий окна: `Esc` в окне уже занят — прячет
+/// окно, — и значит один и тот же `Esc` должен разойтись по смыслу в
+/// зависимости от того, идёт ли правка. Панель не знает про keymap окна,
+/// поэтому отвечает значением, а зовущий сам решает, что с ним делать.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyAnswer {
+    /// Принять правку (`Enter`).
+    Accept,
+    /// Отменить правку (`Esc`, пока правка идёт).
+    Cancel,
+    /// Клавиша панели не принадлежит — зовущий волен отвечать сам.
+    NotMine,
+}
 
 #[derive(IntoElement)]
 pub struct Panel {
@@ -30,6 +92,9 @@ pub struct Panel {
     menu: Option<crate::Menu>,
     on_close: Option<Handler>,
     on_back: Option<Handler>,
+    on_rename: Option<RenameHandler>,
+    renaming: bool,
+    name_field: Option<Entity<InputState>>,
     children: Vec<AnyElement>,
 }
 
@@ -42,6 +107,9 @@ impl Panel {
             menu: None,
             on_close: None,
             on_back: None,
+            on_rename: None,
+            renaming: false,
+            name_field: None,
             children: Vec::new(),
         }
     }
@@ -78,6 +146,74 @@ impl Panel {
         self.on_back = Some(Rc::new(handler));
         self
     }
+
+    /// Разрешает правку имени на месте и даёт обработчик принятого имени.
+    /// Без зова ни значка правки, ни поля, ни перехвата клавиш нет вовсе —
+    /// прежнее поведение панели не меняется.
+    pub fn on_rename(
+        mut self,
+        handler: impl Fn(&SharedString, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_rename = Some(Rc::new(handler));
+        self
+    }
+
+    /// Переключает панель между покоем/наведением и правкой. Состояние
+    /// держит зовущий — сама панель не переживает между кадрами.
+    pub fn renaming(mut self, renaming: bool) -> Self {
+        self.renaming = renaming;
+        self
+    }
+
+    /// Привязывает поле правки к живому вводу — тому же носителю, что у
+    /// `Find` (`find.rs`): состояние живёт у зовущего, панель только
+    /// рисует `Input` поверх него. Это отдельный факт от `renaming` — один
+    /// говорит, идёт ли правка, другой — откуда берётся набранное; держать
+    /// их двумя разными полями, а не выводить одно из другого, потому что
+    /// правка без привязанного поля тоже законна (откат к прежнему имени,
+    /// см. `accepted_name`). Без зова поле при правке остаётся статичным
+    /// показом прежнего имени, как было до этой ручки.
+    pub fn name_field(mut self, state: &Entity<InputState>) -> Self {
+        self.name_field = Some(state.clone());
+        self
+    }
+
+    /// Значок правки показывается там, где правка вообще возможна — не там,
+    /// где мышь прямо сейчас. Место под него занято всегда (пока
+    /// `on_rename` задан), скрытость — дело отрисовки, а не этой меры:
+    /// иначе заголовок прыгал бы при каждом наведении.
+    pub fn shows_pencil(&self) -> bool {
+        self.on_rename.is_some()
+    }
+
+    /// Одна мера на показ меню и крестика и на пробу, что их нет во время
+    /// правки: закрыть панель во время правки значит потерять её молча.
+    pub fn shows_head_buttons(&self) -> bool {
+        !self.renaming
+    }
+
+    /// Поле правки жмётся первым — так ✓ и ✕ остаются у края панели, а не
+    /// уезжают за длинным именем.
+    pub fn name_field_shrinks(&self) -> bool {
+        true
+    }
+
+    /// Отвечает, берёт ли панель клавишу на себя, и как.
+    ///
+    /// Вне правки панель не отвечает за `Esc` вовсе — он уже занят окном,
+    /// которое прячет себя сам (`examples/gallery.rs`). Во время правки
+    /// `Esc` значит отмену, а `Enter` — принятие; прочие клавиши панели не
+    /// принадлежат.
+    pub fn key(&self, k: Keystroke) -> KeyAnswer {
+        if !self.renaming {
+            return KeyAnswer::NotMine;
+        }
+        match k.key.as_str() {
+            "escape" => KeyAnswer::Cancel,
+            "enter" => KeyAnswer::Accept,
+            _ => KeyAnswer::NotMine,
+        }
+    }
 }
 
 impl ParentElement for Panel {
@@ -90,6 +226,12 @@ impl RenderOnce for Panel {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
         let has_foot = self.action.is_some() || self.on_back.is_some();
+        let renaming = self.renaming;
+        let shows_pencil = self.shows_pencil();
+        let shows_head_buttons = self.shows_head_buttons();
+        let name_field_shrinks = self.name_field_shrinks();
+        let on_rename = self.on_rename.clone();
+        let name_field = self.name_field.clone();
 
         v_flex()
             .size_full()
@@ -109,10 +251,91 @@ impl RenderOnce for Panel {
                             .min_w_0()
                             .gap(px(2.))
                             .child(
-                                div()
-                                    .text_size(crate::theme::size::PANEL)
-                                    .font_weight(crate::theme::weight::HEADING)
-                                    .child(self.title),
+                                h_flex()
+                                    .group("panel-title")
+                                    .gap_2()
+                                    .items_center()
+                                    // Покой/наведение: имя и, если правка
+                                    // вообще возможна, значок правки сразу
+                                    // за ним — место под него занято
+                                    // всегда, скрытость снимает наведение.
+                                    .when(!renaming, |this| {
+                                        this.child(
+                                            div()
+                                                .text_size(crate::theme::size::PANEL)
+                                                .font_weight(crate::theme::weight::HEADING)
+                                                .child(self.title.clone()),
+                                        )
+                                        .when(shows_pencil, |this| {
+                                            this.child(
+                                                div()
+                                                    .opacity(0.)
+                                                    .group_hover("panel-title", |s| s.opacity(1.))
+                                                    .child(crate::IconButton::bare(
+                                                        "panel-rename",
+                                                        "icons/pencil.svg",
+                                                    )),
+                                            )
+                                        })
+                                    })
+                                    // Правка: поле вместо имени, ✓ и ✕
+                                    // вместо значка правки.
+                                    .when(renaming, |this| {
+                                        let on_rename = on_rename.clone();
+                                        let field_for_accept = name_field.clone();
+                                        let title_for_accept = self.title.clone();
+                                        this.child(
+                                            div()
+                                                .when(name_field_shrinks, |this| {
+                                                    this.flex_1().min_w_0()
+                                                })
+                                                .when_else(
+                                                    name_field.is_some(),
+                                                    |this| {
+                                                        this.child(
+                                                            Input::new(
+                                                                name_field.as_ref().unwrap(),
+                                                            )
+                                                            .appearance(false)
+                                                            .text_size(crate::theme::size::PANEL)
+                                                            .font_weight(
+                                                                crate::theme::weight::HEADING,
+                                                            ),
+                                                        )
+                                                    },
+                                                    |this| {
+                                                        this.child(
+                                                            div()
+                                                                .text_size(
+                                                                    crate::theme::size::PANEL,
+                                                                )
+                                                                .font_weight(
+                                                                    crate::theme::weight::HEADING,
+                                                                )
+                                                                .child(self.title.clone()),
+                                                        )
+                                                    },
+                                                ),
+                                        )
+                                        .child(crate::IconButton::bare(
+                                            "panel-rename-accept",
+                                            "icons/check.svg",
+                                        )
+                                        .on_click(move |_, window, cx| {
+                                            if let Some(h) = &on_rename {
+                                                let value = accepted_name(
+                                                    field_for_accept.as_ref(),
+                                                    &title_for_accept,
+                                                    cx,
+                                                );
+                                                h(&value, window, cx)
+                                            }
+                                        }))
+                                        .child(crate::IconButton::bare(
+                                            "panel-rename-cancel",
+                                            "icons/x.svg",
+                                        ))
+                                    }),
                             )
                             .when_some(self.crumb, |this, crumb| {
                                 this.child(
@@ -123,16 +346,20 @@ impl RenderOnce for Panel {
                                 )
                             }),
                     )
-                    .when_some(self.menu, |this, menu| this.child(menu))
-                    .child({
-                        let on_close = self.on_close.clone();
-                        crate::IconButton::bare("panel-close", "icons/x.svg").on_click(
-                            move |e, window, cx| {
-                                if let Some(h) = &on_close {
-                                    h(e, window, cx)
-                                }
-                            },
-                        )
+                    .when_some(self.menu.filter(|_| shows_head_buttons), |this, menu| {
+                        this.child(menu)
+                    })
+                    .when(shows_head_buttons, |this| {
+                        this.child({
+                            let on_close = self.on_close.clone();
+                            crate::IconButton::bare("panel-close", "icons/x.svg").on_click(
+                                move |e, window, cx| {
+                                    if let Some(h) = &on_close {
+                                        h(e, window, cx)
+                                    }
+                                },
+                            )
+                        })
                     }),
             )
             .child(v_flex().flex_1().min_h_0().pt_3().children(self.children))
@@ -156,5 +383,88 @@ impl RenderOnce for Panel {
                         .when_some(self.action, |this, button| this.child(button)),
                 )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // `Context::new` живёт на этом трейте (gpui сам назвал его в ошибке
+    // компиляции — `AppContext`), а не на самом `Context`.
+    use gpui::AppContext;
+
+    #[test]
+    fn the_pencil_appears_only_where_renaming_is_possible() {
+        assert!(!Panel::new("Соединение 1").shows_pencil());
+        assert!(Panel::new("Соединение 1").on_rename(|_, _, _| {}).shows_pencil());
+    }
+
+    #[test]
+    fn renaming_takes_the_menu_and_the_close_away() {
+        let p = Panel::new("Соединение 1").on_rename(|_, _, _| {}).renaming(true);
+        assert!(!p.shows_head_buttons(), "закрыть панель во время правки значит потерять правку молча");
+    }
+
+    #[test]
+    fn a_long_name_does_not_push_the_marks_out() {
+        let p = Panel::new("Очень длинное имя соединения, которое владелец завёл сам")
+            .on_rename(|_, _, _| {})
+            .renaming(true);
+        assert!(p.name_field_shrinks(), "поле жмётся, ✓ и ✕ остаются на месте");
+    }
+
+    #[test]
+    fn the_keys_answer_only_while_renaming() {
+        let idle = Panel::new("Соединение 1").on_rename(|_, _, _| {});
+        assert_eq!(
+            idle.key(Keystroke::parse("escape").unwrap()),
+            KeyAnswer::NotMine,
+            "в покое Esc панели не принадлежит — окно прячет его сам"
+        );
+        let editing = idle.renaming(true);
+        assert_eq!(
+            editing.key(Keystroke::parse("escape").unwrap()),
+            KeyAnswer::Cancel
+        );
+        assert_eq!(
+            editing.key(Keystroke::parse("enter").unwrap()),
+            KeyAnswer::Accept
+        );
+    }
+
+    /// Поле — живой `Entity<InputState>` (тот же носитель, что у `Find`),
+    /// и это требует настоящего окна: `InputState::new` берёт `&mut
+    /// Window`. Контекст тот же, что уже заведён для проб темы
+    /// (`theme.rs`, `#[gpui::test]`/`TestAppContext`), только с окном —
+    /// `cx.add_window_view`, как в собственных пробах `gpui-component`
+    /// (`input.rs`, `test_on_paste_builder`). Зовёт ту же `accepted_name`,
+    /// что и `render` — не параллельную копию того же решения.
+    #[gpui::test]
+    fn renaming_sends_what_the_field_holds_not_the_old_name(cx: &mut gpui::TestAppContext) {
+        struct Probe;
+        impl gpui::Render for Probe {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+
+        cx.update(gpui_component::init);
+        let _ = cx.add_window_view(|window, cx| {
+            let field = cx.new(|cx| InputState::new(window, cx).default_value("Новое имя"));
+            let title: SharedString = "Соединение 1".into();
+
+            assert_eq!(
+                accepted_name(Some(&field), &title, cx),
+                SharedString::from("Новое имя"),
+                "поле привязано — уйдёт набранное, а не прежнее имя"
+            );
+            assert_eq!(
+                accepted_name(None, &title, cx),
+                title,
+                "поле не привязано — откат к прежнему имени"
+            );
+
+            Probe
+        });
     }
 }

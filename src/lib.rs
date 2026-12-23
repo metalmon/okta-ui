@@ -118,7 +118,7 @@ pub use button::{Button, Kind as ButtonKind};
 pub use chip::{Chip, Mark};
 pub use icon_button::IconButton;
 pub use menu::Menu;
-pub use panel::Panel;
+pub use panel::{KeyAnswer, Panel};
 pub use rail::{Rail, RailItem};
 pub use sel::Sel;
 pub use rows::{Key, Row, Rows};
