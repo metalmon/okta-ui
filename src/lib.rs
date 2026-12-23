@@ -125,5 +125,6 @@ pub use rows::{Key, Row, Rows};
 pub use tree::{Leaf, Srv};
 pub use who::Who;
 pub use shell::{
-    layout, min_window, rail_fits, Layout, Shell, FLOOR, FOOT_HEIGHT, MIN_WINDOW, RAIL, RAIL_MIN,
+    layout, layout_with, min_window, rail_fits, Layout, PanelMode, Shell, FLOOR, FOOT_HEIGHT,
+    MIN_WINDOW, RAIL, RAIL_MIN,
 };

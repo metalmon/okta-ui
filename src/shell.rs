@@ -131,13 +131,34 @@ pub struct Layout {
     pub reserve: f32,
 }
 
+/// Висячая панель: вынужденная (`Fitted` — не хватило ширины на колонку) или
+/// выбранная (`Over` — поверх даже там, где колонка бы поместилась).
+#[derive(Debug, PartialEq)]
+pub enum PanelMode {
+    Fitted,
+    Over,
+}
+
 /// Вся арифметика строя в одном месте и без отрисовки — чтобы её можно было
 /// проверить, а не разглядывать на экране.
 pub fn layout(viewport: f32, rail: Option<f32>, panel: Option<f32>) -> Layout {
+    layout_with(viewport, rail, panel, PanelMode::Fitted)
+}
+
+/// Та же арифметика, но режим панели не вычисляется, а задаётся.
+pub fn layout_with(
+    viewport: f32,
+    rail: Option<f32>,
+    panel: Option<f32>,
+    mode: PanelMode,
+) -> Layout {
     let rail = rail.map(|w| w.max(RAIL_MIN)).unwrap_or(0.);
     let has_panel = panel.is_some();
     let panel = panel.unwrap_or(0.);
-    let floats = has_panel && !panel_fits(viewport, rail, panel);
+    let floats = match mode {
+        PanelMode::Over => has_panel,
+        PanelMode::Fitted => has_panel && !panel_fits(viewport, rail, panel),
+    };
     // Висячая панель не шире места, над которым висит: на наименьшем окне
     // её пол (400) больше середины (360), и она наезжала на рейку. Полоска
     // раздела слева остаётся видной - по ней и понятно, что панель поверх.
@@ -268,6 +289,29 @@ mod tests {
         assert_eq!(measure(3000., false), MEASURE_MAX);
         // Без панели пол другой.
         assert_eq!(measure(400., false), MEASURE);
+    }
+
+    #[test]
+    fn over_mode_floats_even_when_the_panel_would_fit() {
+        let r = layout_with(1440., None, Some(400.), PanelMode::Over);
+        assert!(r.floats, "режим выбран, а не вынужден");
+        assert_eq!(r.reserve, 0., "середина держит всю ширину");
+    }
+
+    #[test]
+    fn fitted_mode_is_what_layout_did_before() {
+        assert_eq!(
+            layout_with(1440., Some(RAIL), Some(338.), PanelMode::Fitted),
+            layout(1440., Some(RAIL), Some(338.))
+        );
+    }
+
+    #[test]
+    fn over_mode_still_clamps_the_panel_to_the_viewport() {
+        // Лист давал панель 400 при пороге 546 — clamp не включался, проба не
+        // падала при его снятии. Беру 600: порог реально работает.
+        let r = layout_with(560., None, Some(600.), PanelMode::Over);
+        assert!(r.panel <= 560. - PANEL_INSET);
     }
 
     #[test]
