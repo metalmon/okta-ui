@@ -7,9 +7,11 @@
 //!   и крестик закрытия. Крестик есть **всегда** — кроме правки имени,
 //!   читай ниже, почему он снят;
 //! - **содержимое** — своё у каждого раздела;
-//! - **подвал** — стрелка возврата слева, действие справа. Кнопка внизу
+//! - **подвал** — стрелка возврата слева, действие справа (кроме правки
+//!   имени — возврат такой же выход, как крестик, см. ниже). Кнопка внизу
 //!   **одна**: перезапускать исправное незачем, и у таких панелей её нет
-//!   вовсе (`spec-gpui-screens.md`).
+//!   вовсе (`spec-gpui-screens.md`). Она не выход из панели и правки не
+//!   боится — её не снимают.
 //!
 //! Троеточие показывают только там, где меню есть: пустая кнопка обещает
 //! действия, которых нет.
@@ -20,9 +22,12 @@
 //! покой (просто имя), наведение (имя плюс значок правки — место под него
 //! занято всегда, он только скрыт, иначе заголовок прыгал бы при наведении)
 //! и правка (поле вместо имени, ✓ и ✕ вместо значка). Пока правка идёт,
-//! меню и крестик панели **сняты** — закрыть панель во время правки значит
-//! потерять её молча, и это держит [`Panel::shows_head_buttons`], а не
-//! обещание в докстроке.
+//! у панели **нет выходов** — меню, крестик и возврат сняты: уйти из
+//! панели во время правки значит потерять набранное молча, а возврат из
+//! подвала — такой же выход, как крестик из шапки. Мера одна —
+//! [`Panel::shows_exits`] — и держит все три двери разом, а не обещание в
+//! докстроке. Действие в подвале («Сохранить» и подобное) выходом не
+//! является и не снимается.
 //!
 //! `Esc` в покое панели не её: окно уже прячет себя по этой клавише
 //! (`examples/gallery.rs`, `KeyBinding::new("escape", ClosePanel, …)`).
@@ -186,9 +191,12 @@ impl Panel {
         self.on_rename.is_some()
     }
 
-    /// Одна мера на показ меню и крестика и на пробу, что их нет во время
-    /// правки: закрыть панель во время правки значит потерять её молча.
-    pub fn shows_head_buttons(&self) -> bool {
+    /// Одна мера на показ ВСЕХ выходов из панели — меню, крестика и
+    /// возврата — и на пробу, что их нет во время правки. Выходов у панели
+    /// три, не два: уйти через возврат так же легко потерять набранное
+    /// молча, как через крестик. Мера одна нарочно, а не по двери: дверь,
+    /// которая проверяется отдельным условием, рано или поздно забудется.
+    pub fn shows_exits(&self) -> bool {
         !self.renaming
     }
 
@@ -228,7 +236,7 @@ impl RenderOnce for Panel {
         let has_foot = self.action.is_some() || self.on_back.is_some();
         let renaming = self.renaming;
         let shows_pencil = self.shows_pencil();
-        let shows_head_buttons = self.shows_head_buttons();
+        let shows_exits = self.shows_exits();
         let name_field_shrinks = self.name_field_shrinks();
         let on_rename = self.on_rename.clone();
         let name_field = self.name_field.clone();
@@ -346,10 +354,10 @@ impl RenderOnce for Panel {
                                 )
                             }),
                     )
-                    .when_some(self.menu.filter(|_| shows_head_buttons), |this, menu| {
+                    .when_some(self.menu.filter(|_| shows_exits), |this, menu| {
                         this.child(menu)
                     })
-                    .when(shows_head_buttons, |this| {
+                    .when(shows_exits, |this| {
                         this.child({
                             let on_close = self.on_close.clone();
                             crate::IconButton::bare("panel-close", "icons/x.svg").on_click(
@@ -370,7 +378,11 @@ impl RenderOnce for Panel {
                         .pt(px(18.))
                         .gap_2()
                         .items_center()
-                        .when_some(self.on_back, |this, handler| {
+                        // Возврат — такой же выход, как крестик и меню: во
+                        // время правки он снят той же мерой (`shows_exits`),
+                        // иначе уйти с панели и потерять набранное молча
+                        // можно было бы именно здесь.
+                        .when_some(self.on_back.filter(|_| shows_exits), |this, handler| {
                             this.child(
                                 crate::IconButton::bare("panel-back", "icons/arrow-left.svg")
                                     // Стрелка крупнее прочих: по ней возвращаются,
@@ -380,6 +392,9 @@ impl RenderOnce for Panel {
                             )
                         })
                         .child(div().flex_1())
+                        // Действие (например, «Сохранить») не выход из
+                        // панели — оно относится к содержимому, а не к
+                        // имени, и правка его не гасит.
                         .when_some(self.action, |this, button| this.child(button)),
                 )
             })
@@ -400,9 +415,12 @@ mod tests {
     }
 
     #[test]
-    fn renaming_takes_the_menu_and_the_close_away() {
+    fn renaming_takes_every_way_out() {
         let p = Panel::new("Соединение 1").on_rename(|_, _, _| {}).renaming(true);
-        assert!(!p.shows_head_buttons(), "закрыть панель во время правки значит потерять правку молча");
+        assert!(
+            !p.shows_exits(),
+            "закрыть панель во время правки значит потерять правку молча"
+        );
     }
 
     #[test]
