@@ -355,7 +355,11 @@ mod tests {
     #[test]
     fn the_panel_starts_below_the_head() {
         let r = layout_with(680., None, Some(400.), PanelMode::Over);
-        assert!(r.panel_top >= r.head, "верх панели не залезает на полосу заголовка");
+        assert_eq!(
+            r.panel_top,
+            r.head + PANEL_INSET,
+            "верх панели — не сама полоса заголовка, а полоса плюс отбивка"
+        );
     }
 
     #[test]
