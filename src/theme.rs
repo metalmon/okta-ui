@@ -19,7 +19,7 @@
 
 use gpui::{px, App};
 use gpui_component::{
-    try_parse_background, Theme, ThemeConfig, ThemeMode, ThemeRegistry, ThemeSet,
+    try_parse_background, try_parse_color, Theme, ThemeConfig, ThemeMode, ThemeRegistry, ThemeSet,
 };
 use serde_json::Value;
 use std::borrow::Cow;
@@ -193,12 +193,22 @@ pub fn install_with(cx: &mut App, overlay: Option<&str>) -> Result<(), String> {
 /// внутри `colors`: `{"theme":[…]}` и половина с ключом `colours` — такая же
 /// немая опечатка, как `primery.background`, и отказ у них один.
 ///
-/// Значения цветов тоже сверяются, и той же дверью, какой их потом разбирает
-/// набор (`try_parse_background` — он же принимает и простой цвет, и
-/// переливы). Без этого `"FACC1F"` без решётки доехало бы до
+/// Значения цветов сверяются `try_parse_color` — и только ею. Без этого
+/// `"FACC1F"` без решётки доехало бы до
 /// `try_parse_color(value).unwrap_or(default_theme.…)`
 /// (`gpui-component-0.7.3/src/theme/schema.rs:693`) и окно получило бы
 /// умолчание НАБОРА — даже не ящиковое значение.
+///
+/// **Переливы наложением не принимаются вовсе**, и это не недосмотр. Набор
+/// разбирает свои поля ДВУМЯ разными дверями: `apply_color!` зовёт только
+/// `try_parse_color` (перелива не примет), `apply_background_color!` —
+/// `try_parse_theme_token` (примет). Какое поле какой дверью идёт, знает
+/// только сам набор, в своей двухсотстрочной простыне вызовов; переписать это
+/// деление сюда значило бы завести вторую меру того же — и она разошлась бы с
+/// первой на следующей же версии набора. Поэтому сверка нарочно уже обеих
+/// дверей: всё, что она пропускает, разбирается ЛЮБОЙ из них, и тихо осесть на
+/// умолчании набора не может ничто. Перелив же возвращается отказом, который
+/// называет ключ — молчания и тут нет.
 fn overlay_onto(base: &str, extra: &str) -> Result<ThemeSet, String> {
     let mut svod: Value =
         serde_json::from_str(base).map_err(|e| format!("палитра ящика не разобрана: {e}"))?;
@@ -231,10 +241,12 @@ fn overlay_onto(base: &str, extra: &str) -> Result<ThemeSet, String> {
             let text = value
                 .as_str()
                 .ok_or_else(|| format!("цвет {key} назван не строкой: {value}"))?;
-            if try_parse_background(text).is_err() {
-                return Err(format!(
-                    "наложение называет негодный цвет: {key} = {text:?}"
-                ));
+            if try_parse_color(text).is_err() {
+                return Err(if try_parse_background(text).is_ok() {
+                    format!("перелив наложением не принимается: {key} = {text:?}")
+                } else {
+                    format!("наложение называет негодный цвет: {key} = {text:?}")
+                });
             }
         }
 
@@ -261,9 +273,23 @@ fn overlay_onto(base: &str, extra: &str) -> Result<ThemeSet, String> {
 /// не «оставляет базовое», а затирает его в `None`, и набор подставляет на это
 /// место своё умолчание — то есть тихо уводит вид дальше от ящикового, чем
 /// любая опечатка.
+///
+/// Там, где образец имён не отдаёт, а наложение называет целый раздел, сверка
+/// отказывает, а не пропускает. Поле `ThemeConfig::highlight` —
+/// `Option<HighlightThemeStyle>`, и пустое оно сериализуется в `null`, а не в
+/// карту имён: сверить `"systax"` внутри `"highlight"` не с чем, и пропусти мы
+/// раздел молча — опечатку тихо отбросил бы `serde` при разборе сведённого
+/// (`deny_unknown_fields` нет нигде). Так же встретится и любое будущее поле
+/// вида `Option<Struct>`: отказ по умолчанию, а не тишина по умолчанию.
 fn sverit_imena(uzel: &Value, obrazets: &Value, put: &str) -> Result<(), String> {
-    let (Value::Object(nazvano), Value::Object(izvestno)) = (uzel, obrazets) else {
+    let Value::Object(nazvano) = uzel else {
         return Ok(());
+    };
+    let Value::Object(izvestno) = obrazets else {
+        return Err(format!(
+            "наложение называет раздел {}, а имён внутри него набор не отдаёт — сверить нечем",
+            put.trim_end_matches('.')
+        ));
     };
 
     for (key, value) in nazvano {
@@ -358,7 +384,7 @@ pub fn mode(choice: ThemeMode, cx: &mut App) {
 mod tests {
     use super::*;
     use gpui::{rgb, Hsla, Rgba, TestAppContext};
-    use gpui_component::{try_parse_color, ActiveTheme};
+    use gpui_component::ActiveTheme;
 
     /// Только для проб: производство цвет у чисел больше не берёт (находка 3
     /// ревью задачи 4) — числа здесь нужны лишь затем, чтобы сверить
@@ -564,6 +590,45 @@ mod tests {
         assert!(
             err.contains("FACC1F"),
             "отказ называет негодное значение: {err}"
+        );
+    }
+
+    /// Раздел, имён внутри которого набор не отдаёт, пропускать нельзя:
+    /// `ThemeConfig::highlight` пустым сериализуется в `null`, а не в карту, и
+    /// опечатку `systax` внутри него сверять не с чем — молча отбросил бы её
+    /// `serde` на разборе сведённого. Так же встретится и любое будущее поле
+    /// вида `Option<Struct>`.
+    #[test]
+    fn a_section_the_set_names_nothing_for_is_refused() {
+        let err = overlay_onto(
+            THEME_JSON,
+            r##"{"themes":[{"name":"Okta Light","highlight":{"systax":{"color":"#FACC1F"}}}]}"##,
+        )
+        .unwrap_err();
+
+        // Именно отказом «сверить нечем», а не «неизвестный ключ»: ключ-то
+        // набору известен, неизвестны имена ВНУТРИ него.
+        assert!(
+            err.contains("highlight") && err.contains("раздел"),
+            "отказ называет раздел и причину: {err}"
+        );
+    }
+
+    /// Перелив проходит `try_parse_background`, но половина полей набора идёт
+    /// дверью `apply_color!`, которая его не примет и подставит своё
+    /// умолчание. Какой ключ какой дверью — знает только набор, поэтому сверка
+    /// нарочно уже обеих дверей, а перелив возвращается отказом по имени.
+    #[test]
+    fn a_gradient_is_refused_by_name() {
+        let err = overlay_onto(
+            THEME_JSON,
+            r##"{"themes":[{"name":"Okta Light","colors":{"border":"linear-gradient(135deg, #4F46E5, #06B6D4)"}}]}"##,
+        )
+        .unwrap_err();
+
+        assert!(
+            err.contains("перелив") && err.contains("border"),
+            "отказ называет и беду, и ключ: {err}"
         );
     }
 
