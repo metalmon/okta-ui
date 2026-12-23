@@ -15,6 +15,11 @@ use gpui::{
 use gpui_component::{h_flex, v_flex, ActiveTheme, Icon};
 use std::rc::Rc;
 
+/// `crate::Handler` сюда не годится — он под `&ClickEvent`, а свичу нужно
+/// отдать `&bool`. Свой алиас, как у `panel.rs`/`tree.rs`: без него поле
+/// на `Chip` даёт `clippy::type_complexity`.
+type SwitchHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
+
 /// Знак слева. Без отметки — обычная запись, перечисление.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
@@ -75,7 +80,7 @@ pub struct Chip {
     current: bool,
     on_click: Option<crate::Handler>,
     switch: Option<bool>,
-    on_switch: Option<Rc<dyn Fn(&bool, &mut Window, &mut App)>>,
+    on_switch: Option<SwitchHandler>,
 }
 
 impl Chip {
