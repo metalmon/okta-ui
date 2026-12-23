@@ -67,8 +67,8 @@
 //! него уже сказали это.
 
 use gpui::{
-    div, prelude::FluentBuilder, px, App, ClickEvent, IntoElement, ParentElement, Pixels,
-    RenderOnce, SharedString, Styled, Window,
+    div, prelude::FluentBuilder, px, App, ClickEvent, ElementId, IntoElement, ParentElement,
+    Pixels, RenderOnce, SharedString, Styled, Window,
 };
 use gpui_component::{h_flex, v_flex, ActiveTheme, Icon};
 use std::rc::Rc;
@@ -177,6 +177,7 @@ impl Side {
 
 #[derive(IntoElement)]
 pub struct Ask {
+    id: ElementId,
     said: SharedString,
     sides: Vec<Side>,
     toward: Option<Toward>,
@@ -188,10 +189,16 @@ pub struct Ask {
 }
 
 impl Ask {
-    /// `said` — фраза о том, что произошло, официальным языком и безлично:
-    /// имени запрашивающего протокол не несёт (закон экрана).
-    pub fn new(said: impl Into<SharedString>) -> Self {
+    /// `id` — личность ЗАЯВКИ, не экрана: вопрос на экране ровно один, а
+    /// следующий встаёт на то же место теми же кнопками. Без своего `id` у
+    /// кнопок остались бы постоянные опознаватели («ask-allow», «ask-deny»),
+    /// и нажатие, начатое на первом вопросе, могло бы приземлиться на
+    /// втором — тот же опознаватель, уже другая заявка. `said` — фраза о
+    /// том, что произошло, официальным языком и безлично: имени
+    /// запрашивающего протокол не несёт (закон экрана).
+    pub fn new(id: impl Into<SharedString>, said: impl Into<SharedString>) -> Self {
         Self {
+            id: ElementId::from(id.into()),
             said: said.into(),
             sides: Vec::new(),
             toward: None,
@@ -316,6 +323,8 @@ impl RenderOnce for Ask {
         let right = sides.next();
         let on_deny = self.on_deny.clone();
         let on_allow = self.on_allow.clone();
+        let deny_id = ElementId::from((self.id.clone(), "deny"));
+        let allow_id = ElementId::from((self.id.clone(), "allow"));
 
         v_flex()
             .size_full()
@@ -375,14 +384,14 @@ impl RenderOnce for Ask {
                 h_flex()
                     .gap(px(12.))
                     .child(
-                        crate::Button::new("ask-deny", "Отклонить").when_some(
+                        crate::Button::new(deny_id, "Отклонить").when_some(
                             on_deny,
                             |this, handler| {
                                 this.on_click(move |e, window, cx| handler(e, window, cx))
                             },
                         ),
                     )
-                    .child(crate::Button::new("ask-allow", "Разрешить").primary().when_some(
+                    .child(crate::Button::new(allow_id, "Разрешить").primary().when_some(
                         on_allow,
                         |this, handler| this.on_click(move |e, window, cx| handler(e, window, cx)),
                     )),
@@ -412,13 +421,15 @@ mod tests {
 
     #[test]
     fn a_second_request_is_a_line_not_a_second_screen() {
-        let a = Ask::new("Запрашивается разрешение").queued(1);
+        let a = Ask::new("ask-1", "Запрашивается разрешение").queued(1);
         assert_eq!(
             a.queue_line().as_deref(),
             Some("Пока этот вопрос не решён, пришёл ещё один запрос. Он будет задан следом.")
         );
         assert!(
-            Ask::new("Запрашивается разрешение").queue_line().is_none(),
+            Ask::new("ask-1", "Запрашивается разрешение")
+                .queue_line()
+                .is_none(),
             "очереди нет — строки нет"
         );
     }
