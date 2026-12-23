@@ -321,6 +321,7 @@ impl Render for Chrome {
                 // раздела, который и так виден ниже.
                 .child(
                     IconButton::bare("nav-back", "icons/arrow-left.svg")
+                        .tooltip("Назад")
                         .enabled(can_back)
                         .on_click(move |_, _, cx| {
                             back.update(cx, |c, cx| {
@@ -331,6 +332,7 @@ impl Render for Chrome {
                 )
                 .child(
                     IconButton::bare("nav-forward", "icons/arrow-right.svg")
+                        .tooltip("Вперёд")
                         .enabled(can_forward)
                         .on_click(move |_, _, cx| {
                             forward.update(cx, |c, cx| {
@@ -369,6 +371,11 @@ impl Render for Chrome {
                 // того, хватило бы ей места колонкой.
                 .child(
                     IconButton::bare("toggle-over", "icons/panel-top.svg")
+                        .tooltip(if over {
+                            "Вернуть рейку слева"
+                        } else {
+                            "Снять рейку: вкладки в полосе заголовка"
+                        })
                         .on_click(move |_, _, cx| {
                             toggle_over.update(cx, |o, cx| {
                                 o.0 = !o.0;
@@ -389,6 +396,11 @@ impl Render for Chrome {
                             "icons/droplet-off.svg"
                         },
                     )
+                    .tooltip(if overlaid {
+                        "Снять накладку палитры"
+                    } else {
+                        "Наложить палитру: жёлтая основная кнопка"
+                    })
                     .on_click(move |_, _, cx| {
                         let next = !overlaid;
                         let result = okta_ui::theme::install_with(
@@ -418,6 +430,11 @@ impl Render for Chrome {
                             "icons/sun.svg"
                         },
                     )
+                    .tooltip(if cx.theme().is_dark() {
+                        "Светлая половина"
+                    } else {
+                        "Тёмная половина"
+                    })
                     .on_click(|_, _, cx| toggle_half(cx)),
                 ),
         )
@@ -596,6 +613,10 @@ struct Work {
     /// Положение полоза чипа-свича. Чип своего состояния не держит и сам
     /// себя не переключает (докстрока `Chip::switch`) — решает вызывающий.
     chip_switch: bool,
+    /// Положение свича у чипа, который ещё и нажимается. Своё — иначе два
+    /// разных чипа делили бы одно положение, и это была бы вторая мера
+    /// одного факта на ровном месте.
+    chip_switch_open: bool,
     /// Ответ на `Ask`: `None` — вопрос ещё на экране, иначе исход.
     ask_answered: Option<bool>,
     find: Entity<InputState>,
@@ -655,6 +676,34 @@ impl Work {
                             cx.notify();
                         })),
                 ),
+            )
+            .child(label(
+                "Чип: свич и нажатие вместе — стрелки нет, место справа занял свич",
+                cx,
+            ))
+            .child(
+                Block::bare().child({
+                    let open = self.open.clone();
+                    let open_now = self.open.read(cx).0;
+                    Chip::new("c-switch-open", "Бухгалтерия")
+                        .note(if open_now {
+                            "панель открыта справа"
+                        } else {
+                            "нажмите строку — откроется панель"
+                        })
+                        .current(open_now)
+                        .switch(self.chip_switch_open)
+                        .on_switch(cx.listener(|this, on: &bool, _, cx| {
+                            this.chip_switch_open = *on;
+                            cx.notify();
+                        }))
+                        .on_click(move |_, _, cx| {
+                            open.update(cx, |o, cx| {
+                                o.0 = !o.0;
+                                cx.notify();
+                            });
+                        })
+                }),
             )
             .child(label("Плотные строки: их читают, а не нажимают", cx))
             .child(
@@ -1401,6 +1450,7 @@ fn main() {
                     rod: 0,
                     srv_open: true,
                     chip_switch: false,
+                    chip_switch_open: true,
                     ask_answered: None,
                     find: cx.new(|cx| {
                         InputState::new(window, cx).placeholder("Имя или путь")

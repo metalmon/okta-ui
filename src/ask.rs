@@ -412,11 +412,17 @@ fn column(side: &Side, cx: &App) -> impl IntoElement {
     v_flex()
         .items_center()
         .w(SIDE_COLUMN_WIDTH)
-        .gap(px(4.))
+        // Колонка читается как ОДИН предмет, а не как четыре отдельные строки,
+        // поэтому высота строки задана явно, а зазор мал. Без явной высоты
+        // gpui берёт своё умолчание (`phi`, 1.618 кегля), и строки колонки
+        // разбегаются: отпечаток перестаёт читаться как подпись к имени.
+        // Числа те же, что у `Chip` и `Code`: 13 кегля — 19 высоты.
+        .gap(px(2.))
         .when_some(side.who.map(Computer::label), |this, who| {
             this.child(
                 div()
                     .text_size(crate::theme::size::LABEL)
+                    .line_height(px(17.))
                     .text_color(t.muted_foreground)
                     .child(who),
             )
@@ -427,11 +433,13 @@ fn column(side: &Side, cx: &App) -> impl IntoElement {
                 div()
                     .font_family(crate::theme::MONO)
                     .text_size(crate::theme::size::KV)
+                    .line_height(px(19.))
                     .text_color(t.muted_foreground)
                     .child(line)
             } else if i == last {
                 div()
                     .text_size(crate::theme::size::TITLE)
+                    .line_height(px(20.))
                     .font_weight(crate::theme::weight::HEADING)
                     .child(line)
             } else {
@@ -441,6 +449,7 @@ fn column(side: &Side, cx: &App) -> impl IntoElement {
                     .whitespace_nowrap()
                     .text_ellipsis()
                     .text_size(crate::theme::size::NOTE)
+                    .line_height(px(17.))
                     .child(line)
             }
         }))

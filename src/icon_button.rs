@@ -27,6 +27,8 @@ pub struct IconButton {
     /// Горит, пока открыто то, что эта кнопка открыла. Всплывашка набора
     /// ставит это сама.
     selected: bool,
+    /// Чем кнопка названа для человека: см. [`IconButton::tooltip`].
+    tooltip: Option<SharedString>,
     on_click: Option<crate::Handler>,
 }
 
@@ -52,6 +54,7 @@ impl IconButton {
             glyph: px(18.),
             enabled: true,
             selected: false,
+            tooltip: None,
             on_click: None,
         }
     }
@@ -67,6 +70,7 @@ impl IconButton {
             glyph: px(15.),
             enabled: true,
             selected: false,
+            tooltip: None,
             on_click: None,
         }
     }
@@ -85,6 +89,16 @@ impl IconButton {
     /// пустовать и прыгать; но обещать действие, которого нет, тоже нельзя.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    /// Чем кнопка названа для человека.
+    ///
+    /// У кнопки со значком и без подписи имени нет вовсе: значок говорит
+    /// тому, кто уже знает, и молчит тому, кто нет. Это не украшение —
+    /// без подсказки такую кнопку находят перебором, а находят её не все.
+    pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(text.into());
         self
     }
 
@@ -111,6 +125,14 @@ impl RenderOnce for IconButton {
             // фокус сдвигал бы кнопку на пиксель.
             .when(enabled, |this| {
                 this.tab_index(0).focus(|s| s.border_color(t.ring))
+            })
+            // Подсказка у кнопки со значком — её единственное имя. Берётся у
+            // набора, как всплывание у `Menu`: это поведение окна, а не наше
+            // украшение.
+            .when_some(self.tooltip, |this, text| {
+                this.tooltip(move |window, cx| {
+                    gpui_component::tooltip::Tooltip::new(text.clone()).build(window, cx)
+                })
             })
             .border_1()
             .border_color(gpui::transparent_white())
