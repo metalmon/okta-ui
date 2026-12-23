@@ -200,6 +200,14 @@ impl Panel {
         !self.renaming
     }
 
+    /// Подвал есть, когда в нём что-то будет. Возврат считается по мере
+    /// выходов, а не по тому, настроен ли он: во время правки он снят, и
+    /// панель с одним возвратом осталась бы с пустой полосой отступа
+    /// вместо «подвала нет вовсе».
+    pub fn shows_foot(&self) -> bool {
+        self.action.is_some() || (self.on_back.is_some() && self.shows_exits())
+    }
+
     /// Поле правки жмётся первым — так ✓ и ✕ остаются у края панели, а не
     /// уезжают за длинным именем.
     pub fn name_field_shrinks(&self) -> bool {
@@ -233,7 +241,7 @@ impl ParentElement for Panel {
 impl RenderOnce for Panel {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
-        let has_foot = self.action.is_some() || self.on_back.is_some();
+        let has_foot = self.shows_foot();
         let renaming = self.renaming;
         let shows_pencil = self.shows_pencil();
         let shows_exits = self.shows_exits();
@@ -420,6 +428,28 @@ mod tests {
         assert!(
             !p.shows_exits(),
             "закрыть панель во время правки значит потерять правку молча"
+        );
+    }
+
+    #[test]
+    fn the_footer_goes_away_with_the_exits_but_an_action_holds_it() {
+        let only_back = Panel::new("Соединение 1")
+            .on_rename(|_, _, _| {})
+            .on_back(|_, _, _| {})
+            .renaming(true);
+        assert!(
+            !only_back.shows_foot(),
+            "в подвале один возврат, и он снят правкой — рисовать осталось бы пустую полосу отступа"
+        );
+
+        let with_action = Panel::new("Соединение 1")
+            .on_rename(|_, _, _| {})
+            .on_back(|_, _, _| {})
+            .action(crate::Button::new("save", "Сохранить"))
+            .renaming(true);
+        assert!(
+            with_action.shows_foot(),
+            "действие в подвале правкой не гасится — подвал остаётся"
         );
     }
 

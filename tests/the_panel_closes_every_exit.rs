@@ -18,13 +18,17 @@ fn render() -> String {
 #[test]
 fn every_exit_is_drawn_through_the_measure() {
     let render = render();
-    for (ungated, door) in [
-        ("when_some(self.menu, ", "меню"),
-        ("when_some(self.on_back, ", "возврат"),
+    // Проверка именная, а не «нет старого написания»: отсутствие
+    // `when_some(self.menu, …)` ещё не значит, что дверь заперта — предикат
+    // внутри `.filter` можно подменить на `|_| true`, написание останется
+    // новым, а дверь откроется.
+    for (gated, door) in [
+        ("self.menu.filter(|_| shows_exits)", "меню"),
+        ("self.on_back.filter(|_| shows_exits)", "возврат"),
     ] {
         assert!(
-            !render.contains(ungated),
-            "{door} прорисован безусловно: уйти с панели во время правки имени и потерять набранное можно именно здесь"
+            render.contains(gated),
+            "{door} прорисован не по мере выходов: уйти с панели во время правки имени и потерять набранное можно именно здесь"
         );
     }
     assert!(
@@ -38,5 +42,13 @@ fn the_footer_action_is_not_an_exit() {
     assert!(
         !render().contains("self.action.filter"),
         "действие в подвале относится к содержимому, а не к имени: правка его не гасит"
+    );
+}
+
+#[test]
+fn the_footer_is_drawn_through_its_measure_too() {
+    assert!(
+        render().contains("self.shows_foot()"),
+        "подвал прорисован не по своей мере: считая возврат сырым, он во время правки пуст, а полоса отступа всё равно рисуется"
     );
 }
