@@ -596,6 +596,10 @@ struct Work {
     rod: usize,
     /// Раскрыт ли узел дерева. Держит вызывающий — орган своего не помнит.
     srv_open: bool,
+    /// Раскрыты ли роды подключения и какие соединения включены. Держит
+    /// вызывающий: и узел, и полоз своего состояния не помнят.
+    kind_open: [bool; 2],
+    live: [bool; 3],
     /// Положение полоза чипа-свича. Чип своего состояния не держит и сам
     /// себя не переключает (докстрока `Chip::switch`) — решает вызывающий.
     chip_switch: bool,
@@ -1034,8 +1038,66 @@ impl Work {
     /// Экран «Дерево и доступ»: узел с листьями и цепочка доступа.
     fn tree_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let open = self.srv_open;
+        let kind_open = self.kind_open;
+        let live = self.live;
         v_flex()
             .pb(px(24.))
+            .child(label(
+                "Соединения деревом: род — узел, соединение — лист. Отметка и свич на листе",
+                cx,
+            ))
+            .child(
+                v_flex()
+                    .child(
+                        okta_ui::Srv::new("kind-base", "База здесь")
+                            .note("2 соединения · живым может быть одно")
+                            .open(kind_open[0])
+                            .on_toggle(cx.listener(|this, _, _, cx| {
+                                this.kind_open[0] = !this.kind_open[0];
+                                cx.notify();
+                            }))
+                            .child(
+                                okta_ui::Leaf::new("c-1", "Бухгалтерия")
+                                    .note("1С:Предприятие · УНФ")
+                                    .mark(Mark::Ok)
+                                    .switch(live[0])
+                                    .on_switch(cx.listener(|this, on: &bool, _, cx| {
+                                        this.live[0] = *on;
+                                        cx.notify();
+                                    }))
+                                    .current(true),
+                            )
+                            .child(
+                                okta_ui::Leaf::new("c-2", "Склад")
+                                    .note("1С:Предприятие · УТ")
+                                    .mark(Mark::Warn)
+                                    .switch(live[1])
+                                    .on_switch(cx.listener(|this, on: &bool, _, cx| {
+                                        this.live[1] = *on;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        okta_ui::Srv::new("kind-remote", "База на том компьютере")
+                            .note("1 соединение")
+                            .open(kind_open[1])
+                            .on_toggle(cx.listener(|this, _, _, cx| {
+                                this.kind_open[1] = !this.kind_open[1];
+                                cx.notify();
+                            }))
+                            .child(
+                                okta_ui::Leaf::new("c-3", "Ноутбук Петрова")
+                                    .note("агентский клиент")
+                                    .mark(Mark::Off)
+                                    .switch(live[2])
+                                    .on_switch(cx.listener(|this, on: &bool, _, cx| {
+                                        this.live[2] = *on;
+                                        cx.notify();
+                                    })),
+                            ),
+                    ),
+            )
             .child(label("Дерево: узел раскрывается, лист открывает панель", cx))
             .child(
                 v_flex()
@@ -1435,6 +1497,8 @@ fn main() {
                     more_open: false,
                     rod: 0,
                     srv_open: true,
+                    kind_open: [true, true],
+                    live: [true, false, false],
                     chip_switch: false,
                     chip_switch_open: true,
                     ask_answered: None,

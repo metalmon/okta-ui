@@ -18,7 +18,10 @@ use std::rc::Rc;
 /// `crate::Handler` сюда не годится — он под `&ClickEvent`, а свичу нужно
 /// отдать `&bool`. Свой алиас, как у `panel.rs`/`tree.rs`: без него поле
 /// на `Chip` даёт `clippy::type_complexity`.
-type SwitchHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
+///
+/// Виден всему ящику: полоз рисуют и чип, и лист дерева, и носитель у него
+/// один ([`switch_box`]) — значит и тип обработчика обязан быть один.
+pub(crate) type SwitchHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 
 /// Знак слева. Без отметки — обычная запись, перечисление.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +71,67 @@ impl Mark {
     fn icon(self) -> Option<&'static str> {
         matches!(self, Mark::Ok).then_some("icons/check.svg")
     }
+}
+
+/// Коробка отметки: один носитель на все органы, что её рисуют.
+///
+/// Стоит ВСЕГДА, даже пустая. Без неё запись без отметки съезжала влево на
+/// 27 px, и в перечне, где часть записей — приговор, а часть просто запись,
+/// левый край плясал.
+///
+/// Знак без подложки: в чертеже отметка — тонкая галочка, а не светофор.
+/// Цвет здесь только оттенок знака; говорит знак.
+pub(crate) fn mark_box(mark: Mark, cx: &App) -> impl IntoElement {
+    let color = mark.color(cx);
+    div()
+        .flex_shrink_0()
+        .size(crate::theme::height::GLYPH)
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(crate::theme::size::MARK)
+        .when_some(color, |this, color| this.text_color(color))
+        .when_some(mark.glyph(), |this, glyph| this.child(glyph))
+        .when_some(mark.icon(), |this, path| {
+            this.child(Icon::empty().path(path).size(crate::theme::size::MARK))
+        })
+}
+
+/// Полоз: один носитель на все органы, что его рисуют.
+///
+/// Своего состояния не держит, рисует то, что дали, а нажатие отдаёт наружу —
+/// положение ставит зовущий. Нажатие выше не уходит: оно иначе открыло бы
+/// панель тем же жестом, что переключает связь, — два ответа на один жест.
+pub(crate) fn switch_box(
+    id: ElementId,
+    on: bool,
+    on_switch: Option<SwitchHandler>,
+    cx: &App,
+) -> impl IntoElement {
+    let t = cx.theme();
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .w(crate::theme::height::SWITCH_W)
+        .h(crate::theme::height::SWITCH_H)
+        .rounded_full()
+        .p(crate::theme::height::SWITCH_PAD)
+        .flex()
+        .items_center()
+        .when(on, |s| s.bg(t.slider_bar).justify_end())
+        .when(!on, |s| s.bg(t.border).justify_start())
+        .when_some(on_switch, |this, handler| {
+            this.cursor_pointer().on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                handler(&!on, window, cx);
+            })
+        })
+        .child(
+            div()
+                .size(crate::theme::height::SWITCH_THUMB)
+                .rounded_full()
+                .bg(t.slider_thumb),
+        )
 }
 
 #[derive(IntoElement)]
@@ -163,7 +227,6 @@ impl Chip {
 impl RenderOnce for Chip {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
-        let mark_color = self.mark.color(cx);
         let clickable = self.on_click.is_some();
         let shows_chevron = self.shows_chevron();
         let on_switch = self.on_switch.clone();
@@ -194,25 +257,8 @@ impl RenderOnce for Chip {
                     .hover(|s| s.bg(t.accent))
                     .focus(|s| s.border_color(t.ring))
             })
-            // Коробка отметки стоит всегда, даже пустая. Без неё запись без
-            // отметки съезжала влево на 27 px, и в перечне, где часть записей
-            // приговор, а часть просто запись, левый край плясал.
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .size(crate::theme::height::GLYPH)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(crate::theme::size::MARK)
-                    // Знак без подложки: в чертеже отметка — тонкая галочка, а
-                    // не светофор. Цвет здесь только оттенок знака; говорит
-                    // знак.
-                    .when_some(mark_color, |this, color| this.text_color(color))
-                    .when_some(self.mark.glyph(), |this, glyph| this.child(glyph))
-                    .when_some(self.mark.icon(), |this, path| {
-                        this.child(Icon::empty().path(path).size(crate::theme::size::MARK))
-                    }),
+            // Коробка отметки стоит всегда, даже пустая: см. [`mark_box`].
+            .child(mark_box(self.mark, cx)
             )
             .child(
                 v_flex()
@@ -260,34 +306,7 @@ impl RenderOnce for Chip {
             // (`switch`), а нажатие отдаёт наружу (`on_switch`) — приложение
             // решает, ставить ли новое положение.
             .when_some(self.switch, |this, on| {
-                this.child(
-                    div()
-                        .id(switch_id)
-                        .flex_shrink_0()
-                        .w(crate::theme::height::SWITCH_W)
-                        .h(crate::theme::height::SWITCH_H)
-                        .rounded_full()
-                        .p(crate::theme::height::SWITCH_PAD)
-                        .flex()
-                        .items_center()
-                        .when(on, |s| s.bg(t.slider_bar).justify_end())
-                        .when(!on, |s| s.bg(t.border).justify_start())
-                        .when_some(on_switch, |this, handler| {
-                            this.cursor_pointer().on_click(move |_, window, cx| {
-                                // Не даём нажатию уйти выше: оно иначе открыло
-                                // бы панель тем же кликом, что переключает
-                                // связь, — два ответа на один жест.
-                                cx.stop_propagation();
-                                handler(&!on, window, cx);
-                            })
-                        })
-                        .child(
-                            div()
-                                .size(crate::theme::height::SWITCH_THUMB)
-                                .rounded_full()
-                                .bg(t.slider_thumb),
-                        ),
-                )
+                this.child(switch_box(switch_id, on, on_switch, cx))
             })
             .when_some(self.on_click, |this, handler| {
                 this.on_click(move |event, window, cx| handler(event, window, cx))

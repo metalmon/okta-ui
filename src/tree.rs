@@ -150,6 +150,13 @@ pub struct Leaf {
     name: SharedString,
     note: Option<SharedString>,
     value: Option<SharedString>,
+    /// Положение дел: см. [`crate::Mark`]. Отметка и свич — ДВА РАЗНЫХ факта
+    /// (решение владельца 23.12.2026): свич несёт решение человека, отметка —
+    /// положение дел. Включённое, но сломанное соединение: свич включён,
+    /// отметка `!`.
+    mark: crate::Mark,
+    switch: Option<bool>,
+    on_switch: Option<crate::chip::SwitchHandler>,
     current: bool,
     on_click: Option<Handler>,
 }
@@ -161,9 +168,35 @@ impl Leaf {
             name: name.into(),
             note: None,
             value: None,
+            mark: crate::Mark::None,
+            switch: None,
+            on_switch: None,
             current: false,
             on_click: None,
         }
+    }
+
+    /// Положение дел у листа — тем же знаком, что у чипа.
+    pub fn mark(mut self, mark: crate::Mark) -> Self {
+        self.mark = mark;
+        self
+    }
+
+    /// Положение полоза. Ставит его ЗОВУЩИЙ: орган сам себя не переключает,
+    /// договор тот же, что у [`crate::Chip::switch`].
+    pub fn switch(mut self, on: bool) -> Self {
+        self.switch = Some(on);
+        self
+    }
+
+    /// Нажали на полоз. Орган сообщает, каким положение СТАНЕТ, а ставит его
+    /// зовущий — через [`Self::switch`].
+    pub fn on_switch(
+        mut self,
+        handler: impl Fn(&bool, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_switch = Some(Rc::new(handler));
+        self
     }
 
     /// Путь или адрес: моноширинным, с обрезкой — его сверяют глазами, но
@@ -197,6 +230,7 @@ impl Leaf {
 impl RenderOnce for Leaf {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
+        let switch_id = ElementId::from((self.id.clone(), "switch"));
 
         h_flex()
             .id(self.id)
@@ -215,6 +249,10 @@ impl RenderOnce for Leaf {
             .when(self.current, |this| this.bg(t.accent))
             .hover(|s| s.bg(t.list_hover))
             .focus(|s| s.bg(t.list_hover))
+            // Отметка и полоз рисуются ОБЩИМИ носителями, теми же, что у
+            // чипа: вид у них один, и вторая его запись разошлась бы с
+            // первой при первой же правке.
+            .child(crate::chip::mark_box(self.mark, cx))
             .child(
                 v_flex()
                     .flex_1()
@@ -242,8 +280,47 @@ impl RenderOnce for Leaf {
                         .child(value),
                 )
             })
+            .when_some(self.switch, |this, on| {
+                this.child(crate::chip::switch_box(switch_id, on, self.on_switch, cx))
+            })
             .when_some(self.on_click, |this, handler| {
                 this.on_click(move |e, window, cx| handler(e, window, cx))
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_leaf_has_no_switch_until_asked() {
+        assert!(
+            Leaf::new("l", "Бухгалтерия").switch.is_none(),
+            "лист без свича не рисует полоза вовсе: пустой полоз обещал бы выключатель, которого нет"
+        );
+    }
+
+    #[test]
+    fn the_leaf_switch_keeps_what_it_was_given() {
+        assert_eq!(
+            Leaf::new("l", "Бухгалтерия").switch(true).switch,
+            Some(true),
+            "орган рисует то, что дали, и сам себя не переключает"
+        );
+        assert_eq!(
+            Leaf::new("l", "Бухгалтерия").switch(false).switch,
+            Some(false),
+            "выключенный полоз — тоже заданное положение, а не отсутствие свича"
+        );
+    }
+
+    #[test]
+    fn a_leaf_has_no_mark_until_asked() {
+        assert_eq!(
+            Leaf::new("l", "Бухгалтерия").mark,
+            crate::Mark::None,
+            "лист без отметки — перечисление, а не приговор"
+        );
     }
 }
