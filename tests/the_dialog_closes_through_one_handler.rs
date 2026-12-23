@@ -16,19 +16,51 @@
 //! настоящей связи прошли бы счётом, не поведением. Это известный предел,
 //! не недосмотр: глубже текстовая проба об исходнике идти уже не может.
 
-/// Тело `render`, без пробы: от `fn render(` до `#[cfg(test)]`. Проба
-/// внизу файла законно держит буквальное `"Отмена"` — сверяет надпись,
-/// которую отдаёт `cancel_label()` — и этот сторож её не должен видеть,
-/// иначе упал бы на чужом, законном употреблении запретного слова.
+/// Снимает `//` и `/* */` комментарии — тем же приёмом, что
+/// `tests/the_ask_has_no_menu_or_red.rs`. Без этого честная поясняющая
+/// подпись у места правки, назвавшая проверяемый код по имени (как эта
+/// же проба называет его в своей докстроке выше), читалась бы сторожем
+/// как сам код — а значит замену кода на пересказ о нём сторож не
+/// заметил бы вовсе, найдя своё в чужом комментарии.
+fn strip_comments(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    let mut rest = src;
+    while !rest.is_empty() {
+        if rest.starts_with("//") {
+            match rest.find('\n') {
+                Some(nl) => rest = &rest[nl..],
+                None => rest = "",
+            }
+        } else if rest.starts_with("/*") {
+            match rest.find("*/") {
+                Some(end) => rest = &rest[end + 2..],
+                None => rest = "",
+            }
+        } else {
+            let ch = rest.chars().next().unwrap();
+            out.push(ch);
+            rest = &rest[ch.len_utf8()..];
+        }
+    }
+    out
+}
+
+/// Тело `render`, без комментариев и без пробы: от `fn render(` до
+/// `#[cfg(test)]`. Проба внизу файла законно держит буквальное
+/// `"Отмена"` — сверяет надпись, которую отдаёт `cancel_label()` — и
+/// этот сторож её не должен видеть, иначе упал бы на чужом, законном
+/// употреблении запретного слова.
 fn render() -> String {
     let src = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/dialog.rs"),
     )
     .unwrap();
+    let src = strip_comments(&src);
     let after_fn = src
         .split("fn render(")
         .nth(1)
-        .expect("у Dialog есть render");
+        .expect("у Dialog есть render")
+        .to_string();
     assert!(
         after_fn.contains("#[cfg(test)]"),
         "охват тоже проба: в файле нет метки `#[cfg(test)]` — отрезка зерна не даст, обойдёт весь файл молча"
@@ -41,7 +73,7 @@ fn the_footer_is_drawn_through_its_measure() {
     let render = render();
     assert!(
         render.contains("let has_foot = self.has_foot();"),
-        "мера подвала в отрисовке взята не у метода — подмена метода на всегда-true/false осталась бы незамеченной"
+        "отрисовка считает подвал по-своему — мера has_foot() перестаёт что-либо значить: подвал может появиться у сообщения без действия или пропасть у диалога с действием, а пробы метода (#[cfg(test)] mod tests) этого не увидят вовсе"
     );
     // Не два отдельных `contains`: по отдельности `.when(has_foot,` и
     // подвальный `h_flex()` могли бы разойтись — гейт переехал бы на
