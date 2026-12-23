@@ -7,7 +7,9 @@
 //! кликабельно ли»).
 //!
 //! Значение — моноширинным с табличными цифрами: столбец чисел должен
-//! читаться столбцом, а не рябить.
+//! читаться столбцом, а не рябить. Моноширинный остаётся путям, ключам и
+//! числам — ради чего он и заведён; прозаическому значению (`prose`)
+//! положено обычное начертание с переносом по словам.
 
 use gpui::{
     div, prelude::FluentBuilder, px, App, IntoElement, ParentElement, RenderOnce, SharedString,
@@ -20,8 +22,12 @@ use gpui_component::{h_flex, v_flex, ActiveTheme};
 pub struct Row {
     what: SharedString,
     value: Option<SharedString>,
-    /// Длинное значение переносится, а не обрезается многоточием.
+    /// Длинное значение переносится, а не обрезается многоточием: явная доля
+    /// 55% ширины вместо расчёта по месту, что останется после имени.
     wrap: bool,
+    /// Значение — проза, а не код: обычное начертание, перенос по словам.
+    /// Моноширинный остаётся путям, ключам и числам — ради чего он и заведён.
+    prose: bool,
     last: bool,
 }
 
@@ -31,6 +37,7 @@ impl Row {
             what: what.into(),
             value: None,
             wrap: false,
+            prose: false,
             last: false,
         }
     }
@@ -43,6 +50,26 @@ impl Row {
     /// Значению разрешено перенестись: путь или список портов обрезать нельзя.
     pub fn wrap(mut self, wrap: bool) -> Self {
         self.wrap = wrap;
+        self
+    }
+
+    /// Значение читается прозой: обычное начертание с переносом по словам
+    /// вместо моноширинного. Моноширинный остаётся путям, ключам и числам —
+    /// ради чего он и заведён.
+    ///
+    /// Независим от [`wrap`](Self::wrap) — у них разный предмет: `wrap`
+    /// задаёт явную долю ширины (55%), `prose` — начертание и перенос.
+    /// Все четыре сочетания осмысленны:
+    /// - ни то ни другое (умолчание) — как сейчас: моноширинный остаётся на
+    ///   своей полной ширине, не сжимается;
+    /// - только `wrap` — как сейчас: моноширинный, но прижат к 55% и
+    ///   переносится — путь, список портов;
+    /// - только `prose` — обычное начертание, сжимается и переносится тем,
+    ///   что останется после имени в строке; доли не называет никто;
+    /// - оба разом — обычное начертание, явно прижатое к 55%: длинная проза,
+    ///   которой нужна гарантия места под имя, а не расчёт по остатку.
+    pub fn prose(mut self, prose: bool) -> Self {
+        self.prose = prose;
         self
     }
 
@@ -63,7 +90,7 @@ impl RenderOnce for Row {
             .when(!self.last, |this| {
                 this.border_b_1().border_color(t.border.opacity(0.6))
             })
-            .when(self.wrap, |this| this.items_start())
+            .when(self.wrap || self.prose, |this| this.items_start())
             .child(
                 div()
                     .flex_1()
@@ -74,10 +101,14 @@ impl RenderOnce for Row {
             .when_some(self.value, |this, value| {
                 this.child(
                     div()
-                        .when(!self.wrap, |this| this.flex_shrink_0())
+                        .when(!self.wrap && !self.prose, |this| this.flex_shrink_0())
                         .when(self.wrap, |this| this.max_w(gpui::relative(0.55)))
-                        .font_family("JetBrains Mono")
-                        .text_size(crate::theme::size::NOTE)
+                        .when(!self.prose, |this| this.font_family("JetBrains Mono"))
+                        .text_size(if self.prose {
+                            crate::theme::size::KV
+                        } else {
+                            crate::theme::size::NOTE
+                        })
                         .text_color(t.muted_foreground)
                         .child(value),
                 )
@@ -200,5 +231,20 @@ impl Rows {
     pub fn rows(mut self, rows: impl IntoIterator<Item = Row>) -> Self {
         self.rows.extend(rows);
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_value_is_monospaced_unless_told_otherwise() {
+        assert!(!Row::new("Порт").value("8081").prose);
+    }
+
+    #[test]
+    fn prose_turns_the_mono_off() {
+        assert!(Row::new("Это соединение").value("принимаю подключения").prose(true).prose);
     }
 }
