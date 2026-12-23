@@ -11,6 +11,8 @@ use gpui::{
 use std::time::Duration;
 use gpui_component::{h_flex, scroll::ScrollableElement, v_flex, ActiveTheme};
 
+use crate::theme::height::TITLE_BAR;
+
 /// Рейка: выверено по отрисовке, в спеке то же число.
 pub const RAIL: f32 = 252.;
 
@@ -42,7 +44,10 @@ const MEASURE_WITH_PANEL_MAX: f32 = 760.;
 const MEASURE_SHARE: f32 = 0.82;
 /// Поля середины по бокам (`.body`).
 const GUTTER: f32 = 32.;
-/// Отбивка висячей панели от краёв окна (`.float`: top 46, bottom 14).
+/// Отбивка висячей панели от краёв окна (`.float`: top 46, bottom 14). Та же
+/// отбивка, что и у заголовка середины (`work_head`, см. `render`) — закон
+/// один: заголовок раздела и верх панели стоят на одной высоте. Второго числа
+/// тому же факту не заводим.
 const PANEL_INSET: f32 = 14.;
 /// Место, которое середина держит под панель (`.work.detail .body`:
 /// `padding-right:362px` — панель плюс зазор).
@@ -129,15 +134,46 @@ pub struct Layout {
     /// Это поле и есть ответ на вопрос «уступает панель или содержимое»:
     /// отрисовка спрашивает его, а не считает заново.
     pub reserve: f32,
+    /// Высота полосы заголовка. Во второй компоновке вкладки живут в ней, и
+    /// рейки нет вовсе.
+    pub head: f32,
+    /// Верх панели, отсчитанный от верха окна: `head + PANEL_INSET`.
+    ///
+    /// Для того, кто строит свою оболочку сам и кладёт панель по месту —
+    /// как окно 1c-connect. `Shell` это поле нарочно не читает: у него
+    /// панель уже сидит в потоке, сдвинутом высотой `chrome`, и подстановка
+    /// готового верха сложила бы `head` дважды.
+    pub panel_top: f32,
+}
+
+/// Висячая панель: вынужденная (`Fitted` — не хватило ширины на колонку) или
+/// выбранная (`Over` — поверх даже там, где колонка бы поместилась).
+#[derive(Debug, PartialEq)]
+pub enum PanelMode {
+    Fitted,
+    Over,
 }
 
 /// Вся арифметика строя в одном месте и без отрисовки — чтобы её можно было
 /// проверить, а не разглядывать на экране.
 pub fn layout(viewport: f32, rail: Option<f32>, panel: Option<f32>) -> Layout {
+    layout_with(viewport, rail, panel, PanelMode::Fitted)
+}
+
+/// Та же арифметика, но режим панели не вычисляется, а задаётся.
+pub fn layout_with(
+    viewport: f32,
+    rail: Option<f32>,
+    panel: Option<f32>,
+    mode: PanelMode,
+) -> Layout {
     let rail = rail.map(|w| w.max(RAIL_MIN)).unwrap_or(0.);
     let has_panel = panel.is_some();
     let panel = panel.unwrap_or(0.);
-    let floats = has_panel && !panel_fits(viewport, rail, panel);
+    let floats = match mode {
+        PanelMode::Over => has_panel,
+        PanelMode::Fitted => has_panel && !panel_fits(viewport, rail, panel),
+    };
     // Висячая панель не шире места, над которым висит: на наименьшем окне
     // её пол (400) больше середины (360), и она наезжала на рейку. Полоска
     // раздела слева остаётся видной - по ней и понятно, что панель поверх.
@@ -152,12 +188,16 @@ pub fn layout(viewport: f32, rail: Option<f32>, panel: Option<f32>) -> Layout {
         0.
     };
     let work = (viewport - rail - reserve).max(FLOOR);
+    let head: f32 = TITLE_BAR.into();
+    let panel_top = head + PANEL_INSET;
     Layout {
         rail,
         panel,
         floats,
         work,
         reserve,
+        head,
+        panel_top,
     }
 }
 
@@ -271,6 +311,58 @@ mod tests {
     }
 
     #[test]
+    fn over_mode_floats_even_when_the_panel_would_fit() {
+        let r = layout_with(1440., None, Some(400.), PanelMode::Over);
+        assert!(r.floats, "режим выбран, а не вынужден");
+        assert_eq!(r.reserve, 0., "середина держит всю ширину");
+    }
+
+    #[test]
+    fn fitted_mode_is_what_layout_did_before() {
+        assert_eq!(
+            layout_with(1440., Some(RAIL), Some(338.), PanelMode::Fitted),
+            layout(1440., Some(RAIL), Some(338.))
+        );
+    }
+
+    #[test]
+    fn floating_panel_clamp_also_works_through_layout_with() {
+        // Про режим эта проба ничего не говорит: при таких числах панель
+        // (600) настолько шире окна (560), что и `Fitted` подвесил бы её
+        // тем же путём — `floats` тут одинаков в обоих режимах. Различить
+        // их этими числами нельзя в принципе: чтобы отсечка сработала,
+        // панель должна быть шире окна без отбивки, а чтобы `Fitted` не
+        // подвесил её, она должна влезать колонкой - одновременно не
+        // бывает. Проба честная, но стережёт только то, что clamp
+        // срабатывает и через новую точку входа `layout_with`.
+        //
+        // Лист давал панель 400 при пороге 546 — clamp не включался, проба
+        // не падала при его снятии. Беру 600: порог реально работает.
+        let r = layout_with(560., None, Some(600.), PanelMode::Over);
+        assert!(r.panel <= 560. - PANEL_INSET);
+    }
+
+    #[test]
+    fn head_comes_from_the_theme_not_a_written_in_number() {
+        // `head` безусловен нарочно: полоса заголовка есть в обеих
+        // компоновках, и от рейки/режима/ширины окна она не зависит -
+        // проверка не про рейку, а про то, что число берётся у темы, а не
+        // вписано в расчёт отдельной копией.
+        let r = layout_with(680., None, Some(400.), PanelMode::Over);
+        assert_eq!(r.head, f32::from(TITLE_BAR), "полоса заголовка — height::TITLE_BAR");
+    }
+
+    #[test]
+    fn the_panel_starts_below_the_head() {
+        let r = layout_with(680., None, Some(400.), PanelMode::Over);
+        assert_eq!(
+            r.panel_top,
+            r.head + PANEL_INSET,
+            "верх панели — не сама полоса заголовка, а полоса плюс отбивка"
+        );
+    }
+
+    #[test]
     fn panel_yields_before_content() {
         let p = panel_width(1440.);
         assert!(panel_fits(1440., RAIL, p));
@@ -295,6 +387,9 @@ pub struct Shell {
     rail_width: f32,
     /// Задана вызывающим — иначе считается от ширины окна.
     panel_width: Option<f32>,
+    /// Без вызова [`Shell::panel_mode`] — `Fitted`: висячая панель только
+    /// вынужденно, прежнее поведение оболочки.
+    panel_mode: PanelMode,
 }
 
 impl Shell {
@@ -310,6 +405,7 @@ impl Shell {
             work_foot: None,
             rail_width: RAIL,
             panel_width: None,
+            panel_mode: PanelMode::Fitted,
         }
     }
 
@@ -361,26 +457,34 @@ impl Shell {
         self.panel_width = Some(width);
         self
     }
+
+    /// Режим висячей панели: вынужденный (`Fitted`, умолчание) или
+    /// выбранный (`Over`). Без вызова — прежнее поведение оболочки.
+    pub fn panel_mode(mut self, mode: PanelMode) -> Self {
+        self.panel_mode = mode;
+        self
+    }
 }
 
 impl RenderOnce for Shell {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let line = cx.theme().border;
         let viewport: f32 = window.viewport_size().width.into();
-        let r = layout(
+        let r = layout_with(
             viewport,
             self.rail.is_some().then_some(self.rail_width),
             self.panel
                 .is_some()
                 .then(|| self.panel_width.unwrap_or_else(|| panel_width(viewport))),
+            self.panel_mode,
         );
         let (rail_w, panel_w) = (r.rail, r.panel);
         let floats = r.floats;
-        // Свободное место середины: окно минус рейка, минус место под панель.
-        // У висячей панели место нулевое — колонка берёт всю ширину и живёт по
-        // мере «без панели», а панель ложится поверх.
-        let free = viewport - rail_w - r.reserve;
-        let measure = measure(free, r.reserve > 0.);
+        // Ширина середины — готовая: раскладка уже отняла рейку и место под
+        // панель и прижала результат полом (`FLOOR`). У висячей панели место
+        // нулевое — колонка берёт всю ширину и живёт по мере «без панели», а
+        // панель ложится поверх.
+        let measure = measure(r.work, r.reserve > 0.);
 
         h_flex()
             .size_full()
@@ -404,7 +508,17 @@ impl RenderOnce for Shell {
             .min_w_0()
             .h_full()
             .when_some(self.chrome, |this, chrome| {
-                this.child(div().flex_shrink_0().w_full().child(chrome))
+                // Высота полосы заголовка — факт, который считает раскладка
+                // (`r.head`), а не свойство переданного вида: вызывающий
+                // отвечает за содержимое, не за высоту строки, иначе у
+                // одного факта два носителя, и завтра они разойдутся молча.
+                this.child(
+                    div()
+                        .flex_shrink_0()
+                        .w_full()
+                        .h(px(r.head))
+                        .child(chrome),
+                )
             })
             .child(
                 // Работа и панель делят остаток. `min_w_0` обязателен: без него

@@ -15,6 +15,11 @@ use gpui::{
 use gpui_component::{h_flex, v_flex, ActiveTheme, Icon};
 use std::rc::Rc;
 
+/// `crate::Handler` сюда не годится — он под `&ClickEvent`, а свичу нужно
+/// отдать `&bool`. Свой алиас, как у `panel.rs`/`tree.rs`: без него поле
+/// на `Chip` даёт `clippy::type_complexity`.
+type SwitchHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
+
 /// Знак слева. Без отметки — обычная запись, перечисление.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
@@ -74,6 +79,8 @@ pub struct Chip {
     chevron: bool,
     current: bool,
     on_click: Option<crate::Handler>,
+    switch: Option<bool>,
+    on_switch: Option<SwitchHandler>,
 }
 
 impl Chip {
@@ -86,6 +93,8 @@ impl Chip {
             chevron: false,
             current: false,
             on_click: None,
+            switch: None,
+            on_switch: None,
         }
     }
 
@@ -123,6 +132,32 @@ impl Chip {
         self.on_click = Some(Rc::new(handler));
         self
     }
+
+    /// Положение полоза. Приложение решает, что на нём стоит, — чип только
+    /// рисует положение, которое ему дали. Своего состояния он не держит и
+    /// сам себя не переключает: это значило бы решать за приложение.
+    pub fn switch(mut self, on: bool) -> Self {
+        self.switch = Some(on);
+        self
+    }
+
+    /// Нажатие на полоз. Отдаёт запрошенное положение — обратное тому, что
+    /// сейчас нарисовано, — а ставит его уже вызывающий, через [`Self::switch`]
+    /// при следующей перерисовке.
+    pub fn on_switch(
+        mut self,
+        handler: impl Fn(&bool, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_switch = Some(Rc::new(handler));
+        self
+    }
+
+    /// Шеврон рисуется, только когда его попросили, чип нажимаем и свича нет.
+    /// Одна мера на показ и на пробу: отрисовка зовёт её же, а не повторяет
+    /// условие отдельно.
+    fn shows_chevron(&self) -> bool {
+        self.chevron && self.on_click.is_some() && self.switch.is_none()
+    }
 }
 
 impl RenderOnce for Chip {
@@ -130,6 +165,12 @@ impl RenderOnce for Chip {
         let t = cx.theme();
         let mark_color = self.mark.color(cx);
         let clickable = self.on_click.is_some();
+        let shows_chevron = self.shows_chevron();
+        let on_switch = self.on_switch.clone();
+        // Клон нужен до того, как `.id(self.id)` заберёт оригинал: своего
+        // идентификатора у полоза иначе не было бы, и два чипа в списке
+        // дали бы одинаковый — тот же приём, что у `IconButton`.
+        let switch_id = ElementId::from((self.id.clone(), "switch"));
 
         h_flex()
             .id(self.id)
@@ -198,8 +239,8 @@ impl RenderOnce for Chip {
                         )
                     }),
             )
-            // Стрелка только у нажимаемого: см. [`Chip::chevron`].
-            .when(self.chevron && clickable, |this| {
+            // Стрелка только у нажимаемого и без свича: см. [`Chip::shows_chevron`].
+            .when(shows_chevron, |this| {
                 this.child(
                     div()
                         .flex_shrink_0()
@@ -215,8 +256,71 @@ impl RenderOnce for Chip {
                         ),
                 )
             })
+            // Полоз: своего состояния не держит, рисует то, что дали
+            // (`switch`), а нажатие отдаёт наружу (`on_switch`) — приложение
+            // решает, ставить ли новое положение.
+            .when_some(self.switch, |this, on| {
+                this.child(
+                    div()
+                        .id(switch_id)
+                        .flex_shrink_0()
+                        .w(crate::theme::height::SWITCH_W)
+                        .h(crate::theme::height::SWITCH_H)
+                        .rounded_full()
+                        .p(crate::theme::height::SWITCH_PAD)
+                        .flex()
+                        .items_center()
+                        .when(on, |s| s.bg(t.slider_bar).justify_end())
+                        .when(!on, |s| s.bg(t.border).justify_start())
+                        .when_some(on_switch, |this, handler| {
+                            this.cursor_pointer().on_click(move |_, window, cx| {
+                                // Не даём нажатию уйти выше: оно иначе открыло
+                                // бы панель тем же кликом, что переключает
+                                // связь, — два ответа на один жест.
+                                cx.stop_propagation();
+                                handler(&!on, window, cx);
+                            })
+                        })
+                        .child(
+                            div()
+                                .size(crate::theme::height::SWITCH_THUMB)
+                                .rounded_full()
+                                .bg(t.slider_thumb),
+                        ),
+                )
+            })
             .when_some(self.on_click, |this, handler| {
                 this.on_click(move |event, window, cx| handler(event, window, cx))
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chip_has_no_switch_until_asked() {
+        assert!(Chip::new("c", "Бухгалтерия").switch.is_none());
+    }
+
+    #[test]
+    fn the_switch_keeps_what_it_was_given() {
+        assert_eq!(Chip::new("c", "Бухгалтерия").switch(true).switch, Some(true));
+        assert_eq!(Chip::new("c", "Бухгалтерия").switch(false).switch, Some(false));
+    }
+
+    #[test]
+    fn the_switch_and_the_chevron_do_not_share_the_right_edge() {
+        let without = Chip::new("c", "Бухгалтерия").chevron(true).on_click(|_, _, _| {});
+        assert!(
+            without.shows_chevron(),
+            "без свича шеврон рисуется — иначе проба ничего не проверяет"
+        );
+        let with_switch = Chip::new("c", "Бухгалтерия")
+            .chevron(true)
+            .on_click(|_, _, _| {})
+            .switch(true);
+        assert!(!with_switch.shows_chevron(), "место справа занял свич");
     }
 }

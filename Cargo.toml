@@ -1,6 +1,6 @@
 [package]
 name = "okta-ui"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Раскладка окна и органы, которых нет в gpui-component"
 license = "Apache-2.0"
@@ -21,15 +21,17 @@ gpui-component = "=0.7.3"
 # Основа набора: в ней живёт вид полосы прокрутки, которого в теме
 # `gpui-component` нет — только её цвета.
 gpui-base = "=0.7.3"
+# Разбор палитры. Был в пробах, переехал сюда: `install_with` сводит наложение
+# приложения с вшитым `theme/okta.json`, и сводит над `serde_json::Value`, а не
+# полем за полем — полей у `ThemeConfigColors` больше двух сотен, и
+# переписанный сюда их список был бы второй мерой того же.
+serde_json = "1"
 
 # Площадка нужна только затем, чтобы открыть окно в примере. Сам ящик её не
 # знает: органы живут в чужом приложении, а не заводят своё.
 [dev-dependencies]
 gpui-platform = { version = "=0.3.9", package = "gpui-pre-platform" }
 gpui-kit-assets = "0.7.3"
-# serde_json: пробы разбирают файл темы через типы (`ThemeSet`), не руками —
-# он нужен им как реализация этого разбора, а не как отдельный путь чтения.
-serde_json = "1"
 # `#[gpui::test]`/`TestAppContext` для пробы на смену половины (задача 4).
 # Только на пробы: обычная сборка ящика об этом не знает.
 gpui = { version = "=0.3.9", package = "gpui-pre", features = ["test-support"] }

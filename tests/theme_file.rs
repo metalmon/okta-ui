@@ -127,7 +127,7 @@ fn every_named_role_is_set_in_both_halves() {
     let mut missing = Vec::new();
     for theme in &set.themes {
         let c = &theme.colors;
-        let roles: [(&str, bool); 77] = [
+        let roles: [(&str, bool); 78] = [
             ("background", c.background.is_some()),
             ("foreground", c.foreground.is_some()),
             ("border", c.border.is_some()),
@@ -217,6 +217,7 @@ fn every_named_role_is_set_in_both_halves() {
             ("drag.border", c.drag_border.is_some()),
             ("drop_target.background", c.drop_target.is_some()),
             ("window.border", c.window_border.is_some()),
+            ("overlay", c.overlay.is_some()),
         ];
         for (role, present) in roles {
             if !present {

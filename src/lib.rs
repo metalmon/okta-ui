@@ -83,9 +83,11 @@
 /// одном месте.
 pub type Handler = std::rc::Rc<dyn Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App)>;
 
+pub mod ask;
 mod block;
 mod card;
 mod code;
+pub mod dialog;
 mod find;
 mod flow;
 mod button;
@@ -109,21 +111,24 @@ pub mod theme;
 /// орган ящика.
 pub use gpui_component::ThemeMode;
 
+pub use ask::{Ask, Computer, Side, Toward};
 pub use block::Block;
 pub use card::Card;
 pub use code::Code;
+pub use dialog::Dialog;
 pub use find::Find;
 pub use flow::Flow;
 pub use button::{Button, Kind as ButtonKind};
 pub use chip::{Chip, Mark};
 pub use icon_button::IconButton;
 pub use menu::Menu;
-pub use panel::Panel;
+pub use panel::{KeyAnswer, Panel};
 pub use rail::{Rail, RailItem};
 pub use sel::Sel;
 pub use rows::{Key, Row, Rows};
 pub use tree::{Leaf, Srv};
 pub use who::Who;
 pub use shell::{
-    layout, min_window, rail_fits, Layout, Shell, FLOOR, FOOT_HEIGHT, MIN_WINDOW, RAIL, RAIL_MIN,
+    layout, layout_with, min_window, rail_fits, Layout, PanelMode, Shell, FLOOR, FOOT_HEIGHT,
+    MIN_WINDOW, RAIL, RAIL_MIN,
 };
