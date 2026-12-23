@@ -339,9 +339,13 @@ mod tests {
     }
 
     #[test]
-    fn without_a_rail_the_head_carries_the_tabs() {
+    fn head_comes_from_the_theme_not_a_written_in_number() {
+        // `head` безусловен нарочно: полоса заголовка есть в обеих
+        // компоновках, и от рейки/режима/ширины окна она не зависит -
+        // проверка не про рейку, а про то, что число берётся у темы, а не
+        // вписано в расчёт отдельной копией.
         let r = layout_with(680., None, Some(400.), PanelMode::Over);
-        assert_eq!(r.head, 44., "полоса заголовка — height::TITLE_BAR");
+        assert_eq!(r.head, f32::from(TITLE_BAR), "полоса заголовка — height::TITLE_BAR");
     }
 
     #[test]
