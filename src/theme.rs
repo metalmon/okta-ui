@@ -262,7 +262,17 @@ fn overlay_onto(base: &str, extra: &str) -> Result<ThemeSet, String> {
             })
             .ok_or_else(|| format!("наложение называет неизвестную половину: {name}"))?;
 
+        // Сведённая половина разбирается здесь, а не только в хвосте: тут ещё
+        // известно, какой ключ наложения её назвал, и отказ может назвать
+        // путь. Нужно это там, где сверка имён бессильна по устройству:
+        // образец `Option`-поля пустеет в `null`, и `"highlight": true` ничем
+        // не отличим по образцу от законного `"font.size": 15` — тип поля
+        // виден только разбору.
+        let bazovaya = gnezdo.clone();
         slit(gnezdo, half);
+        if serde_json::from_value::<ThemeConfig>(gnezdo.clone()).is_err() {
+            return Err(vinovnyy_klyuch(&bazovaya, half));
+        }
     }
 
     serde_json::from_value(svod).map_err(|e| format!("сведённая палитра не разобрана: {e}"))
@@ -291,6 +301,13 @@ fn overlay_onto(base: &str, extra: &str) -> Result<ThemeSet, String> {
 /// В обоих случаях отказ называет путь и говорит словом, что стряслось. Разбор
 /// сведённого тоже отбил бы иную из этих бед — но отказом общим, без пути: тот
 /// же факт вторым носителем, и носители бы разошлись.
+///
+/// А вот пара «образец не карта, наложение не карта» пропускается, и иначе
+/// нельзя: образец любого `Option`-поля пустеет в `null`, и законное
+/// `"font.size": 15` или `"primary.background": "#FACC1F"` выглядит по
+/// образцу ровно так же, как негодное `"highlight": true`. Тип поля сверке
+/// имён не виден вовсе — он виден разбору, и там этот случай и ловится, с
+/// путём: см. `vinovnyy_klyuch`.
 fn sverit_imena(uzel: &Value, obrazets: &Value, put: &str) -> Result<(), String> {
     let Value::Object(nazvano) = uzel else {
         // Зеркало сторожа ниже: образец отвечает картой, а наложение на её
@@ -325,6 +342,34 @@ fn sverit_imena(uzel: &Value, obrazets: &Value, put: &str) -> Result<(), String>
     }
 
     Ok(())
+}
+
+/// Называет ключ наложения, на котором сведённая половина перестала
+/// разбираться, — и чем он набору не угодил.
+///
+/// Зовётся только по факту неудачи: ключи перебираются по одному поверх
+/// нетронутой базовой половины, и виноватым оказывается первый, с которым
+/// разбор падает. Хватает одного верхнего уровня: ключи внутри `colors` сюда
+/// не доходят — их имена сверены, а значения уже признаны цветами, и
+/// `Option<SharedString>` примет любую строку.
+///
+/// Без этого отказ приходил бы с хвоста, от разбора всей палитры — общим, без
+/// пути и без имени раздела.
+fn vinovnyy_klyuch(baza: &Value, nalozhenie: &Value) -> String {
+    for (key, value) in nalozhenie.as_object().into_iter().flatten() {
+        let mut proba = baza.clone();
+        let mut odin = serde_json::Map::new();
+        odin.insert(key.clone(), value.clone());
+        slit(&mut proba, &Value::Object(odin));
+
+        if let Err(e) = serde_json::from_value::<ThemeConfig>(proba) {
+            return format!(
+                "наложение называет раздел {key} значением, которого набор на этом месте не принимает: {e}"
+            );
+        }
+    }
+
+    "сведённая половина набором не принята, а виноватый ключ не нашёлся".into()
 }
 
 /// Кладёт `from` поверх `into`: карты сводятся ключ за ключом вглубь, всё
@@ -653,6 +698,42 @@ mod tests {
         assert!(
             !err.contains("не разобрана"),
             "отказ обязан прийти со сверки, а не с разбора сведённого: {err}"
+        );
+    }
+
+    /// Пара, которой сверка имён не берёт по устройству: образец пуст (`null`
+    /// у любого `Option`-поля), наложение — не карта. Законное `"font.size":
+    /// 15` и негодное `"highlight": true` отличает только тип поля, а его
+    /// видит разбор, не образец. Отказ обязан прийти всё равно — и с путём.
+    #[test]
+    fn a_value_the_set_cannot_take_is_refused_with_the_path() {
+        for nalozhenie in [
+            r##"{"themes":[{"name":"Okta Light","highlight":true}]}"##,
+            r##"{"themes":[{"name":"Okta Light","highlight":5}]}"##,
+        ] {
+            let err = overlay_onto(THEME_JSON, nalozhenie).unwrap_err();
+
+            assert!(
+                err.contains("highlight") && err.contains("раздел"),
+                "отказ называет раздел и путь: {err}"
+            );
+            assert!(
+                !err.contains("не разобрана"),
+                "отказ обязан прийти со сведения половины, а не с разбора всей палитры: {err}"
+            );
+        }
+
+        // И та же мера с другой стороны: законное поле с тем же устройством
+        // образца обязано пройти, иначе отказ выше запретил бы наложению всё.
+        let set = overlay_onto(
+            THEME_JSON,
+            r##"{"themes":[{"name":"Okta Light","font.size":15}]}"##,
+        )
+        .expect("законное поле половины наложением принимается");
+        assert_eq!(
+            half(&set, LIGHT).font_size,
+            Some(15.),
+            "названный кегль берётся из наложения"
         );
     }
 
