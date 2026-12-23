@@ -155,7 +155,7 @@ struct Chrome;
 
 impl Render for Chrome {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        TitleBar::new().h(theme::height::TITLE_BAR)
+        TitleBar::new()
     }
 }
 

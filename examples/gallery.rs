@@ -284,7 +284,6 @@ impl Render for Chrome {
         let forward = self.current.clone();
 
         TitleBar::new()
-            .h(theme::height::TITLE_BAR)
             // Кнопки окна у набора прижаты к краю; отводим им то же поле,
             // что и знакам слева, с поправкой на их коробку.
             .pr(theme::space::EDGE_WINDOW_CONTROLS)
