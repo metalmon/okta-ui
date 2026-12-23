@@ -57,6 +57,13 @@ impl Row {
     /// вместо моноширинного. Моноширинный остаётся путям, ключам и числам —
     /// ради чего он и заведён.
     ///
+    /// Кегль не меняет: `size::NOTE` у значения держится на той же роли, что
+    /// и его цвет (`muted_foreground`) — вторая, подчинённая половина пары
+    /// «имя — значение» (так же у подзаголовка `Panel` и подписи `Card`,
+    /// обоих обычным начертанием и тем же `NOTE`). Прозаическое значение
+    /// этой роли не меняет, поэтому кегль остаётся прежним — меняются только
+    /// начертание и перенос.
+    ///
     /// Независим от [`wrap`](Self::wrap) — у них разный предмет: `wrap`
     /// задаёт явную долю ширины (55%), `prose` — начертание и перенос.
     /// Все четыре сочетания осмысленны:
@@ -104,11 +111,7 @@ impl RenderOnce for Row {
                         .when(!self.wrap && !self.prose, |this| this.flex_shrink_0())
                         .when(self.wrap, |this| this.max_w(gpui::relative(0.55)))
                         .when(!self.prose, |this| this.font_family("JetBrains Mono"))
-                        .text_size(if self.prose {
-                            crate::theme::size::KV
-                        } else {
-                            crate::theme::size::NOTE
-                        })
+                        .text_size(crate::theme::size::NOTE)
                         .text_color(t.muted_foreground)
                         .child(value),
                 )
