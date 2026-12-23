@@ -459,6 +459,7 @@ impl Render for Side {
         let title = state.title.clone();
         let start_rename = self.name.clone();
         let accept_rename = self.name.clone();
+        let cancel_rename = self.name.clone();
 
         okta_ui::Panel::new(title)
             .crumb("служба хоста · srvd.service")
@@ -473,9 +474,21 @@ impl Render for Side {
             .on_back(move |_, _, cx| on_back(cx))
             .renaming(renaming)
             .name_field(&self.name_field)
+            .on_rename_start(move |_, _, cx| {
+                start_rename.update(cx, |s, cx| {
+                    s.renaming = true;
+                    cx.notify();
+                });
+            })
             .on_rename(move |value, _, cx| {
                 accept_rename.update(cx, |s, cx| {
                     s.title = value.clone();
+                    s.renaming = false;
+                    cx.notify();
+                });
+            })
+            .on_rename_cancel(move |_, _, cx| {
+                cancel_rename.update(cx, |s, cx| {
                     s.renaming = false;
                     cx.notify();
                 });
@@ -484,24 +497,6 @@ impl Render for Side {
             .child(
                 v_flex()
                     .gap_3()
-                    // Значок правки у панели сам по себе не нажимается —
-                    // появляется по наведению (`Panel::shows_pencil`), но
-                    // клика у него нет: у `Panel` нет ручки «начать правку»,
-                    // только «принять» (`on_rename`) и состояние
-                    // (`renaming`). Кнопка здесь — наш, витринный вход в
-                    // правку, а не часть самой шапки панели.
-                    .when(!renaming, |this| {
-                        this.child(
-                            Button::new("panel-start-rename", "Переименовать").on_click(
-                                move |_, _, cx| {
-                                    start_rename.update(cx, |s, cx| {
-                                        s.renaming = true;
-                                        cx.notify();
-                                    });
-                                },
-                            ),
-                        )
-                    })
                     .child(label("Что произошло", cx))
                     .child(div().text_size(theme::size::NOTE).child(
                         "Машина перезагружена в 03:40. Служба не запустилась, и запускать \

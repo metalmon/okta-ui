@@ -21,7 +21,12 @@
 //! Там, где панель умеет [`Panel::on_rename`], у заголовка три состояния:
 //! покой (просто имя), наведение (имя плюс значок правки — место под него
 //! занято всегда, он только скрыт, иначе заголовок прыгал бы при наведении)
-//! и правка (поле вместо имени, ✓ и ✕ вместо значка). Пока правка идёт,
+//! и правка (поле вместо имени, ✓ и ✕ вместо значка). Три нажатия — три
+//! разных обработчика: карандаш начинает правку через
+//! [`Panel::on_rename_start`], ✓ принимает её через [`Panel::on_rename`], а
+//! ✕ отменяет через [`Panel::on_rename_cancel`]. Все три лишь сообщают о
+//! нажатии — состояние `renaming` панель не переключает сама, это держит
+//! зовущий (тот же закон, что у выключателя `Chip`). Пока правка идёт,
 //! у панели **нет выходов** — меню, крестик и возврат сняты: уйти из
 //! панели во время правки значит потерять набранное молча, а возврат из
 //! подвала — такой же выход, как крестик из шапки. Мера одна —
@@ -98,6 +103,8 @@ pub struct Panel {
     on_close: Option<Handler>,
     on_back: Option<Handler>,
     on_rename: Option<RenameHandler>,
+    on_rename_start: Option<Handler>,
+    on_rename_cancel: Option<Handler>,
     renaming: bool,
     name_field: Option<Entity<InputState>>,
     children: Vec<AnyElement>,
@@ -113,6 +120,8 @@ impl Panel {
             on_close: None,
             on_back: None,
             on_rename: None,
+            on_rename_start: None,
+            on_rename_cancel: None,
             renaming: false,
             name_field: None,
             children: Vec::new(),
@@ -163,6 +172,28 @@ impl Panel {
         self
     }
 
+    /// Клик по значку карандаша: начинает правку. Ручка только сообщает о
+    /// нажатии — переключает ли она `renaming(true)`, решает зовущий, как
+    /// и у `on_rename`/`on_rename_cancel`; сама панель между кадрами не
+    /// живёт.
+    pub fn on_rename_start(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_rename_start = Some(Rc::new(handler));
+        self
+    }
+
+    /// Клик по ✕ во время правки: отменяет её. Тоже лишь сообщает о
+    /// нажатии — откат `renaming(false)` остаётся за зовущим.
+    pub fn on_rename_cancel(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_rename_cancel = Some(Rc::new(handler));
+        self
+    }
+
     /// Переключает панель между покоем/наведением и правкой. Состояние
     /// держит зовущий — сама панель не переживает между кадрами.
     pub fn renaming(mut self, renaming: bool) -> Self {
@@ -208,12 +239,6 @@ impl Panel {
         self.action.is_some() || (self.on_back.is_some() && self.shows_exits())
     }
 
-    /// Поле правки жмётся первым — так ✓ и ✕ остаются у края панели, а не
-    /// уезжают за длинным именем.
-    pub fn name_field_shrinks(&self) -> bool {
-        true
-    }
-
     /// Отвечает, берёт ли панель клавишу на себя, и как.
     ///
     /// Вне правки панель не отвечает за `Esc` вовсе — он уже занят окном,
@@ -245,8 +270,9 @@ impl RenderOnce for Panel {
         let renaming = self.renaming;
         let shows_pencil = self.shows_pencil();
         let shows_exits = self.shows_exits();
-        let name_field_shrinks = self.name_field_shrinks();
         let on_rename = self.on_rename.clone();
+        let on_rename_start = self.on_rename_start.clone();
+        let on_rename_cancel = self.on_rename_cancel.clone();
         let name_field = self.name_field.clone();
 
         v_flex()
@@ -283,14 +309,22 @@ impl RenderOnce for Panel {
                                                 .child(self.title.clone()),
                                         )
                                         .when(shows_pencil, |this| {
+                                            let on_rename_start = on_rename_start.clone();
                                             this.child(
                                                 div()
                                                     .opacity(0.)
                                                     .group_hover("panel-title", |s| s.opacity(1.))
-                                                    .child(crate::IconButton::bare(
-                                                        "panel-rename",
-                                                        "icons/pencil.svg",
-                                                    )),
+                                                    .child(
+                                                        crate::IconButton::bare(
+                                                            "panel-rename",
+                                                            "icons/pencil.svg",
+                                                        )
+                                                        .on_click(move |e, window, cx| {
+                                                            if let Some(h) = &on_rename_start {
+                                                                h(e, window, cx)
+                                                            }
+                                                        }),
+                                                    ),
                                             )
                                         })
                                     })
@@ -301,10 +335,13 @@ impl RenderOnce for Panel {
                                         let field_for_accept = name_field.clone();
                                         let title_for_accept = self.title.clone();
                                         this.child(
+                                            // Поле правки жмётся первым —
+                                            // так ✓ и ✕ остаются у края
+                                            // панели, а не уезжают за
+                                            // длинным именем.
                                             div()
-                                                .when(name_field_shrinks, |this| {
-                                                    this.flex_1().min_w_0()
-                                                })
+                                                .flex_1()
+                                                .min_w_0()
                                                 .when_else(
                                                     name_field.is_some(),
                                                     |this| {
@@ -347,10 +384,17 @@ impl RenderOnce for Panel {
                                                 h(&value, window, cx)
                                             }
                                         }))
-                                        .child(crate::IconButton::bare(
-                                            "panel-rename-cancel",
-                                            "icons/x.svg",
-                                        ))
+                                        .child(
+                                            crate::IconButton::bare(
+                                                "panel-rename-cancel",
+                                                "icons/x.svg",
+                                            )
+                                            .on_click(move |e, window, cx| {
+                                                if let Some(h) = &on_rename_cancel {
+                                                    h(e, window, cx)
+                                                }
+                                            }),
+                                        )
                                     }),
                             )
                             .when_some(self.crumb, |this, crumb| {
@@ -451,14 +495,6 @@ mod tests {
             with_action.shows_foot(),
             "действие в подвале правкой не гасится — подвал остаётся"
         );
-    }
-
-    #[test]
-    fn a_long_name_does_not_push_the_marks_out() {
-        let p = Panel::new("Очень длинное имя соединения, которое владелец завёл сам")
-            .on_rename(|_, _, _| {})
-            .renaming(true);
-        assert!(p.name_field_shrinks(), "поле жмётся, ✓ и ✕ остаются на месте");
     }
 
     #[test]
