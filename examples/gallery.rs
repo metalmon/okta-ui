@@ -17,7 +17,7 @@
 use gpui::{
     actions, div, prelude::FluentBuilder, px, size, App, AppContext, Context, Entity,
     Focusable, InteractiveElement, IntoElement, KeyBinding, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Window, WindowOptions,
+    SharedString, StatefulInteractiveElement, Styled, Window, WindowOptions,
 };
 use gpui_component::{
     collapsible::Collapsible,
@@ -26,9 +26,9 @@ use gpui_component::{
     select::{Select, SelectState},
     sidebar::{Sidebar, SidebarGroup, SidebarMenu, SidebarMenuItem},
     tab::TabBar,
-    v_flex, ActiveTheme, Icon, IndexPath, Root, ThemeMode, TitleBar,
+    v_flex, ActiveTheme, Icon, IndexPath, Root, ThemeMode, TitleBar, WindowExt,
 };
-use okta_ui::{theme, Block, Button, Chip, IconButton, Mark, Row, Rows, Shell};
+use okta_ui::{theme, Block, Button, Chip, IconButton, Mark, PanelMode, Row, Rows, Shell};
 
 /// Путь файла учётных данных в образце формы: в окне он с рабочего места,
 /// значит виндовый.
@@ -56,10 +56,11 @@ enum Screen {
     Tree,
     Entry,
     Panel,
+    Ask,
 }
 
 impl Screen {
-    fn all() -> [(Screen, &'static str, &'static str); 6] {
+    fn all() -> [(Screen, &'static str, &'static str); 7] {
         [
             (Screen::Lists, "Перечни", "icons/list.svg"),
             (Screen::Progress, "Ход работы", "icons/activity.svg"),
@@ -67,6 +68,7 @@ impl Screen {
             (Screen::Tree, "Дерево и доступ", "icons/folder-tree.svg"),
             (Screen::Entry, "Вход", "icons/log-in.svg"),
             (Screen::Panel, "Панель", "icons/panel-right.svg"),
+            (Screen::Ask, "Вопрос", "icons/shield-question-mark.svg"),
         ]
     }
 
@@ -90,6 +92,8 @@ struct Gallery {
     open: Entity<PanelOpen>,
     /// Развёрнута ли рейка — тоже ширина, тоже раскладка.
     rail_open: Entity<RailOpen>,
+    /// Режим «поверх»: рейка снята, панель висит всегда. См. [`OverMode`].
+    over: Entity<OverMode>,
     /// Фокус корня. Без него привязки клавиш не работают вовсе: пока в окне
     /// не сфокусировано ничего, контекст `Gallery` не включён, и Tab с Esc
     /// уходят в никуда. Берём фокус на себя в первом кадре.
@@ -147,6 +151,13 @@ struct PanelOpen(bool);
 /// Развёрнута ли рейка. Своей сущностью: ширину столбца читает строй, а
 /// подписи рисует сама рейка, и оба должны видеть одно и то же.
 struct RailOpen(bool);
+
+/// Оболочка в режиме «поверх» (`PanelMode::Over`): рейки нет вовсе, разделы
+/// переключаются вкладками в полосе заголовка — вторым способом навигации,
+/// который держит `Shell`, а не только рейкой. Своей сущностью: это выбор
+/// вида, а не состояние раздела, и трогает заодно и строй (`Shell::rail`,
+/// `Shell::panel_mode`), и шапку (`Chrome`).
+struct OverMode(bool);
 
 /// Свёрнута ли рейка сейчас: по выбору человека или потому, что окно узкое.
 ///
@@ -272,6 +283,7 @@ impl Render for Head {
 
 struct Chrome {
     current: Entity<Current>,
+    over: Entity<OverMode>,
 }
 
 impl Render for Chrome {
@@ -280,8 +292,12 @@ impl Render for Chrome {
             let c = self.current.read(cx);
             (!c.past.is_empty(), !c.future.is_empty())
         };
+        let now = self.current.read(cx).now;
+        let over = self.over.read(cx).0;
         let back = self.current.clone();
         let forward = self.current.clone();
+        let goto = self.current.clone();
+        let toggle_over = self.over.clone();
 
         TitleBar::new()
             // Кнопки окна у набора прижаты к краю; отводим им то же поле,
@@ -314,6 +330,43 @@ impl Render for Chrome {
                             });
                         }),
                 )
+                // Вкладки в шапке: второй способ навигации, который держит
+                // сам `Shell` (`PanelMode::Over`) — рейки в этом режиме нет
+                // вовсе, и переключать раздел больше нечем, кроме как здесь.
+                .when(over, |this| {
+                    this.child(
+                        div().pl(px(8.)).child(
+                            TabBar::new("over-tabs")
+                                .segmented()
+                                .selected_index(
+                                    Screen::all()
+                                        .iter()
+                                        .position(|(s, _, _)| *s == now)
+                                        .unwrap_or(0),
+                                )
+                                .on_click(move |i: &usize, _, cx| {
+                                    let screen = Screen::all()[*i].0;
+                                    goto.update(cx, |c, cx| {
+                                        c.go(screen);
+                                        cx.notify();
+                                    });
+                                })
+                                .children(Screen::all().map(|(_, name, _)| name)),
+                        ),
+                    )
+                })
+                // Режим «поверх» — выбор вида, а не вынужденность узким
+                // окном: снимает рейку и вешает панель всегда, независимо от
+                // того, хватило бы ей места колонкой.
+                .child(
+                    IconButton::bare("toggle-over", "icons/panel-top.svg")
+                        .on_click(move |_, _, cx| {
+                            toggle_over.update(cx, |o, cx| {
+                                o.0 = !o.0;
+                                cx.notify();
+                            });
+                        }),
+                )
                 // Переключатель половины: виден всегда, в самой заметной
                 // полосе окна — владельцу незачем искать его по разделам.
                 // Значок называет ДЕЙСТВУЮЩУЮ половину (солнце — светлая,
@@ -334,9 +387,20 @@ impl Render for Chrome {
     }
 }
 
-/// Правая панель: показывает строй панели и закрывается по-настоящему.
+/// Состояние правки имени панели: держит сам зовущий (докстрока `panel.rs`).
+/// Два поля, не одна мера — имя и факт, идёт ли правка, разные вопросы
+/// (`renaming` ли сейчас и каким ТЕКСТОМ панель подписана, пока правки нет).
+struct PanelName {
+    title: SharedString,
+    renaming: bool,
+}
+
+/// Правая панель: показывает строй панели, закрывается по-настоящему и
+/// правит имя на месте — все три состояния `Panel` сразу.
 struct Side {
     open: Entity<PanelOpen>,
+    name: Entity<PanelName>,
+    name_field: Entity<InputState>,
 }
 
 impl Render for Side {
@@ -353,7 +417,13 @@ impl Render for Side {
         let on_close = shut.clone();
         let on_back = shut;
 
-        okta_ui::Panel::new("Запуск шлюза")
+        let state = self.name.read(cx);
+        let renaming = state.renaming;
+        let title = state.title.clone();
+        let start_rename = self.name.clone();
+        let accept_rename = self.name.clone();
+
+        okta_ui::Panel::new(title)
             .crumb("служба хоста · srvd.service")
             .menu(
                 okta_ui::Menu::new("panel-menu")
@@ -364,10 +434,37 @@ impl Render for Side {
             )
             .on_close(move |_, _, cx| on_close(cx))
             .on_back(move |_, _, cx| on_back(cx))
+            .renaming(renaming)
+            .name_field(&self.name_field)
+            .on_rename(move |value, _, cx| {
+                accept_rename.update(cx, |s, cx| {
+                    s.title = value.clone();
+                    s.renaming = false;
+                    cx.notify();
+                });
+            })
             .action(Button::new("run", "Запустить").primary().foot())
             .child(
                 v_flex()
                     .gap_3()
+                    // Значок правки у панели сам по себе не нажимается —
+                    // появляется по наведению (`Panel::shows_pencil`), но
+                    // клика у него нет: у `Panel` нет ручки «начать правку»,
+                    // только «принять» (`on_rename`) и состояние
+                    // (`renaming`). Кнопка здесь — наш, витринный вход в
+                    // правку, а не часть самой шапки панели.
+                    .when(!renaming, |this| {
+                        this.child(
+                            Button::new("panel-start-rename", "Переименовать").on_click(
+                                move |_, _, cx| {
+                                    start_rename.update(cx, |s, cx| {
+                                        s.renaming = true;
+                                        cx.notify();
+                                    });
+                                },
+                            ),
+                        )
+                    })
                     .child(label("Что произошло", cx))
                     .child(div().text_size(theme::size::NOTE).child(
                         "Машина перезагружена в 03:40. Служба не запустилась, и запускать \
@@ -464,6 +561,11 @@ struct Work {
     rod: usize,
     /// Раскрыт ли узел дерева. Держит вызывающий — орган своего не помнит.
     srv_open: bool,
+    /// Положение полоза чипа-свича. Чип своего состояния не держит и сам
+    /// себя не переключает (докстрока `Chip::switch`) — решает вызывающий.
+    chip_switch: bool,
+    /// Ответ на `Ask`: `None` — вопрос ещё на экране, иначе исход.
+    ask_answered: Option<bool>,
     find: Entity<InputState>,
     host: Entity<InputState>,
     user: Entity<InputState>,
@@ -477,52 +579,76 @@ struct Work {
 impl Render for Work {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match self.current.read(cx).now {
-            Screen::Lists => lists(cx).into_any_element(),
+            Screen::Lists => self.lists(cx).into_any_element(),
             Screen::Progress => progress(cx).into_any_element(),
             Screen::Forms => self.forms(window, cx).into_any_element(),
             Screen::Tree => self.tree_screen(cx).into_any_element(),
             Screen::Entry => self.entry_screen(window, cx).into_any_element(),
             Screen::Panel => self.panel_screen(cx).into_any_element(),
+            Screen::Ask => self.ask_screen(cx).into_any_element(),
         }
     }
 }
 
-/// Экран «Перечни»: чип во всех состояниях, группа, плотные строки.
-fn lists(cx: &App) -> impl IntoElement {
-    v_flex()
-        .pb(px(24.))
-        .child(label("Чип: отметки", cx))
-        .child(
-            Block::bare()
-                .child(Chip::new("c1", "Сделано").mark(Mark::Ok).note("шлюз на хосте · 5 контейнеров").chevron(true).on_click(|_, _, _| {}))
-                .child(Chip::new("c2", "Разошлось").mark(Mark::Warn).note("было srv-01, стало srv.example.test").chevron(true).on_click(|_, _, _| {}))
-                .child(Chip::new("c3", "Сломано").mark(Mark::Bad).note("не отвечает на 8443").chevron(true).on_click(|_, _, _| {}))
-                .child(Chip::new("c4", "Идёт работа").mark(Mark::Busy).note("загружено 3 образа из 5").chevron(true).on_click(|_, _, _| {}))
-                .child(Chip::new("c5", "Неприменимо").mark(Mark::Off).note("только для машины с Linux").chevron(true).on_click(|_, _, _| {})),
-        )
-        .child(label("Чип: без отметки, без стрелки, выбранный", cx))
-        .child(
-            Block::bare()
-                .child(Chip::new("c6", "Запись без отметки").note("перечисление, а не приговор").chevron(true).on_click(|_, _, _| {}))
-                .child(Chip::new("c7", "Без стрелки").mark(Mark::Ok).note("панели у этой записи нет"))
-                .child(Chip::new("c8", "Выбранный").mark(Mark::Ok).note("его панель открыта справа").chevron(true).on_click(|_, _, _| {}).current(true)),
-        )
-        .child(label("Плотные строки: их читают, а не нажимают", cx))
-        .child(
-            Rows::new()
-                .row(Row::new("Ядро").value("6.18.38-astra"))
-                .row(Row::new("Свободно").value("57 ГБ"))
-                .row(Row::new("Права администратора").value("есть"))
-                .row(Row::new("Комплект").value("C:\\dev\\example-app\\target\\debug").wrap(true)),
-        )
-        .child(label("Состояние: знак и слово", cx))
-        .child(
-            v_flex()
-                .gap_2()
-                .child(state_mark(Mark::Ok, "Работает", cx))
-                .child(state_mark(Mark::Bad, "Не работает", cx))
-                .child(state_mark(Mark::Off, "Не проверялось", cx)),
-        )
+impl Work {
+    /// Экран «Перечни»: чип во всех состояниях, группа, плотные строки.
+    fn lists(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let switch_on = self.chip_switch;
+        v_flex()
+            .pb(px(24.))
+            .child(label("Чип: отметки", cx))
+            .child(
+                Block::bare()
+                    .child(Chip::new("c1", "Сделано").mark(Mark::Ok).note("шлюз на хосте · 5 контейнеров").chevron(true).on_click(|_, _, _| {}))
+                    .child(Chip::new("c2", "Разошлось").mark(Mark::Warn).note("было srv-01, стало srv.example.test").chevron(true).on_click(|_, _, _| {}))
+                    .child(Chip::new("c3", "Сломано").mark(Mark::Bad).note("не отвечает на 8443").chevron(true).on_click(|_, _, _| {}))
+                    .child(Chip::new("c4", "Идёт работа").mark(Mark::Busy).note("загружено 3 образа из 5").chevron(true).on_click(|_, _, _| {}))
+                    .child(Chip::new("c5", "Неприменимо").mark(Mark::Off).note("только для машины с Linux").chevron(true).on_click(|_, _, _| {})),
+            )
+            .child(label("Чип: без отметки, без стрелки, выбранный", cx))
+            .child(
+                Block::bare()
+                    .child(Chip::new("c6", "Запись без отметки").note("перечисление, а не приговор").chevron(true).on_click(|_, _, _| {}))
+                    .child(Chip::new("c7", "Без стрелки").mark(Mark::Ok).note("панели у этой записи нет"))
+                    .child(Chip::new("c8", "Выбранный").mark(Mark::Ok).note("его панель открыта справа").chevron(true).on_click(|_, _, _| {}).current(true)),
+            )
+            .child(label("Чип: свич — положение ставит вызывающий, чип только рисует", cx))
+            .child(
+                Block::bare().child(
+                    Chip::new("c-switch", "Автозапуск агента")
+                        .note(if switch_on { "включён" } else { "выключен" })
+                        .switch(switch_on)
+                        .on_switch(cx.listener(|this, on: &bool, _, cx| {
+                            this.chip_switch = *on;
+                            cx.notify();
+                        })),
+                ),
+            )
+            .child(label("Плотные строки: их читают, а не нажимают", cx))
+            .child(
+                Rows::new()
+                    .row(Row::new("Ядро").value("6.18.38-astra"))
+                    .row(Row::new("Свободно").value("57 ГБ"))
+                    .row(Row::new("Права администратора").value("есть"))
+                    .row(Row::new("Комплект").value("C:\\dev\\example-app\\target\\debug").wrap(true))
+                    .row(
+                        Row::new("Примечание")
+                            .value(
+                                "Значение здесь — обычная проза с переносом по словам, а не \
+                                 путь и не число: моноширинный ей не идёт.",
+                            )
+                            .prose(true),
+                    ),
+            )
+            .child(label("Состояние: знак и слово", cx))
+            .child(
+                v_flex()
+                    .gap_2()
+                    .child(state_mark(Mark::Ok, "Работает", cx))
+                    .child(state_mark(Mark::Bad, "Не работает", cx))
+                    .child(state_mark(Mark::Off, "Не проверялось", cx)),
+            )
+    }
 }
 
 /// Экран «Ход работы»: шаги обряда, полосы, журнал, тревога и замечание.
@@ -958,6 +1084,122 @@ impl Work {
                         });
                     })),
             )
+            .child(label("Диалог: обычный, поверх приглушённого окна", cx))
+            .child(
+                h_flex()
+                    .gap(px(7.))
+                    .child(
+                        // Сообщение без действия: подвала у него нет, и
+                        // закрывают его крестиком набора (чужим, не нашим
+                        // `icons/x.svg` у `Panel`) или щелчком мимо.
+                        Button::new("open-dialog-message", "Диалог: сообщение").on_click(
+                            |_, window, cx| {
+                                window.open_dialog(cx, move |dialog, _, _| {
+                                    okta_ui::Dialog::new("copied", "Код скопирован")
+                                        .says(
+                                            "Код можно вставить в поле подключения — в буфере \
+                                             обмена он уже есть.",
+                                        )
+                                        .on_close(|_, _, _| {})
+                                        .apply(dialog)
+                                });
+                            },
+                        ),
+                    )
+                    .child(
+                        // С действием: подвал приходит вместе с ним, и тихая
+                        // «Отмена» — законный исход рядом, а не сорванное
+                        // действие.
+                        Button::new("open-dialog-action", "Диалог: действие").on_click(
+                            |_, window, cx| {
+                                window.open_dialog(cx, move |dialog, _, _| {
+                                    okta_ui::Dialog::new("revoke", "Отозвать разрешение?")
+                                        .says("Доступ отозван для всех, кто им пользуется.")
+                                        .rows(
+                                            Rows::new()
+                                                .row(Row::new("Клиент").value("Ноутбук Петрова"))
+                                                .row(Row::new("Выдано").value("вчера в 14:32")),
+                                        )
+                                        .action(Button::new("revoke-do", "Отозвать").primary())
+                                        .on_close(|_, _, _| {})
+                                        .apply(dialog)
+                                });
+                            },
+                        ),
+                    ),
+            )
+    }
+
+    /// Экран «Вопрос»: `Ask` целиком, как он встаёт на раздел — не поверх
+    /// окна (закон экрана просит именно всё окно, а витрина держит рейку и
+    /// заголовок для навигации по себе же), и тем честнее: колонки стороны
+    /// жёсткие по 280 (`ask.rs`, `SIDE_COLUMN_WIDTH`), и с полями, зазорами
+    /// и стрелкой между ними экран просит около 700 px, а сжиматься не
+    /// умеет — здесь это видно по-настоящему, сузив окно или свернув рейку.
+    fn ask_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(allowed) = self.ask_answered {
+            return div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    v_flex()
+                        .items_center()
+                        .gap_3()
+                        .child(
+                            div()
+                                .text_size(theme::size::SECTION)
+                                .font_weight(theme::weight::HEADING)
+                                .child(if allowed { "Разрешено" } else { "Отклонено" }),
+                        )
+                        .child(Button::new("ask-again", "Задать вопрос снова").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.ask_answered = None;
+                                cx.notify();
+                            }),
+                        )),
+                )
+                .into_any_element();
+        }
+
+        div()
+            .size_full()
+            .child(
+                okta_ui::Ask::new(
+                    "ask-demo",
+                    "Запрашивается разрешение подключиться к агентскому клиенту",
+                )
+                .side(okta_ui::Side {
+                    who: Some(okta_ui::Computer::That),
+                    print: "7f3a c91b 44de 0012".into(),
+                    said_name: Some("Ноутбук Петрова".into()),
+                    thing: "Агентский клиент".into(),
+                })
+                .side(okta_ui::Side {
+                    who: Some(okta_ui::Computer::This),
+                    print: "0000 1111 2222 3333".into(),
+                    said_name: None,
+                    thing: "Агенты".into(),
+                })
+                .toward(okta_ui::Toward::Left)
+                .rights("Сможет читать и запускать агентов на этом компьютере")
+                .deadline("Ответить нужно до 18:00")
+                .queued(1)
+                .on_deny(cx.listener(|this, _, _, cx| {
+                    this.ask_answered = Some(false);
+                    cx.notify();
+                }))
+                // Закон окна просит жёлтую кнопку у «Разрешить» — жёлтой её
+                // делает накладка палитры зовущего (`theme::install_with`,
+                // см. `main`), а не сам орган: `Button::primary()` в ящике
+                // тёмный умолчанием.
+                .on_allow(cx.listener(|this, _, _, cx| {
+                    this.ask_answered = Some(true);
+                    cx.notify();
+                })),
+            )
+            .into_any_element()
     }
 }
 
@@ -973,6 +1215,7 @@ impl Render for Gallery {
         } else {
             okta_ui::RAIL
         };
+        let over = self.over.read(cx).0;
         let shut = self.open.clone();
 
         div()
@@ -991,20 +1234,42 @@ impl Render for Gallery {
             .child(
                 Shell::new(self.work.clone())
                     .work_head(self.head.clone())
-                    .rail(self.rail.clone())
-                    .rail_width(rail_w)
                     .chrome(self.chrome.clone())
+                    // Режим «поверх»: рейки нет вовсе (навигация ушла во
+                    // вкладки шапки, см. `Chrome`), а панель висит всегда,
+                    // даже там, где ей хватило бы места колонкой.
+                    .panel_mode(if over { PanelMode::Over } else { PanelMode::Fitted })
+                    .when(!over, |shell| shell.rail(self.rail.clone()).rail_width(rail_w))
                     .when(open, |shell| shell.panel(self.panel.clone())),
             )
     }
 }
+
+/// Накладка палитры: закон окна просит у «Разрешить» в `Ask` жёлтую кнопку,
+/// а `Primary` в ящике тёмный умолчанием (`theme/okta.json`) — жёлтой его
+/// делает именно эта накладка, названная приложением через
+/// `theme::install_with`, а не правка самого ящика. Называет только
+/// `primary.*`: неназванное (`DESIGN.md`, прочие роли) остаётся ящиковым.
+/// Витрина решает её одной на всё окно, поэтому и прочие `Button::primary()`
+/// здесь становятся того же жёлтого — это цена демонстрации на целом
+/// приложении, а не второй, точечный способ красить только `Ask`.
+///
+/// Цвет текста на жёлтом взят не числом с потолка, а готовыми тёмными
+/// токенами той же палитры (`#262120` — наведённый `primary` светлой
+/// половины, `#1C1A17` — фон тёмной): свой номер здесь не нужен, он уже
+/// есть, и оба сочетания меряны (`contrast.rs`'овской формулой) — 10,4:1 и
+/// 11,3:1, запас против требуемых 4,5:1 для текста с лихвой.
+const PRIMARY_OVERLAY: &str = r##"{"themes":[
+    {"name":"Okta Light","mode":"light","colors":{"primary.background":"#FACC1F","primary.foreground":"#262120"}},
+    {"name":"Okta Dark","mode":"dark","colors":{"primary.background":"#FACC1F"}}
+]}"##;
 
 fn main() {
     gpui_platform::application()
         .with_assets(gpui_kit_assets::AllAssets)
         .run(|cx: &mut App| {
             gpui_component::init(cx);
-            if let Err(e) = okta_ui::theme::install(cx) {
+            if let Err(e) = okta_ui::theme::install_with(cx, Some(PRIMARY_OVERLAY)) {
                 println!("{e}");
             }
             // Клавиатура: Esc закрывает панель, Tab обходит органы. Своих
@@ -1039,13 +1304,26 @@ fn main() {
                 let head = cx.new(|_| Head {
                     current: current.clone(),
                 });
-                let panel = cx.new(|_| Side { open: open.clone() });
+                let panel_name = cx.new(|_| PanelName {
+                    title: "Запуск шлюза".into(),
+                    renaming: false,
+                });
+                let panel_name_field =
+                    cx.new(|cx| InputState::new(window, cx).default_value("Запуск шлюза"));
+                let panel = cx.new(|_| Side {
+                    open: open.clone(),
+                    name: panel_name,
+                    name_field: panel_name_field,
+                });
+                let over = cx.new(|_| OverMode(false));
                 let work = cx.new(|cx| Work {
                     current: current.clone(),
                     open: open.clone(),
                     more_open: false,
                     rod: 0,
                     srv_open: true,
+                    chip_switch: false,
+                    ask_answered: None,
                     find: cx.new(|cx| {
                         InputState::new(window, cx).placeholder("Имя или путь")
                     }),
@@ -1072,6 +1350,7 @@ fn main() {
                 });
                 let chrome = cx.new(|_| Chrome {
                     current: current.clone(),
+                    over: over.clone(),
                 });
 
                 let gallery = cx.new(|cx| Gallery {
@@ -1084,6 +1363,7 @@ fn main() {
                     panel,
                     open,
                     rail_open,
+                    over,
                 });
                 cx.new(|cx| Root::new(gallery, window, cx))
             })
