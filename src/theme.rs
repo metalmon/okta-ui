@@ -115,7 +115,8 @@ pub fn install_with(cx: &mut App, overlay: Option<&str>) -> Result<(), String> {
     // `tests/theme_file.rs` — сломаться разбор может только правкой самого
     // файла, и тогда лучше сразу и громко. Приём и довод те же, что в
     // `common/src/gui.rs` 1c-connect.
-    let yashchikovaya = || serde_json::from_str::<ThemeSet>(THEME_JSON).expect("theme json");
+    let yashchikovaya =
+        || serde_json::from_str::<ThemeSet>(THEME_JSON).expect("theme json: разбор вшитого файла");
     let (set, nalozheno): (ThemeSet, Result<(), String>) =
         match overlay.map(|extra| overlay_onto(THEME_JSON, extra)) {
             None => (yashchikovaya(), Ok(())),
@@ -132,10 +133,10 @@ pub fn install_with(cx: &mut App, overlay: Option<&str>) -> Result<(), String> {
     //
     // Здесь паника по той же причине, что выше: сериализуется уже разобранный
     // `ThemeSet`, и отказать `to_string` на нём нечем.
-    let json = serde_json::to_string(&set).expect("theme json");
+    let json = serde_json::to_string(&set).expect("theme json: сериализация разобранного набора");
     ThemeRegistry::global_mut(cx)
         .load_themes_from_str(&json)
-        .expect("theme json");
+        .expect("theme json: загрузка в склад тем");
 
     let polovina = |name: &str| {
         set.themes
