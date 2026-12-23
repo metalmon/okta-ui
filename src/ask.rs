@@ -49,10 +49,26 @@
 //! `«Банк», отпечаток …0000»` дорисовала бы отпечаток, который невнимательный
 //! прочтёт как наш. Отпечаток в `who` не входит и подделать его неоткуда:
 //! `who` ставит не та сторона, а наш же канал.
+//!
+//! # Самоназвание: глушится устройство, а не содержание
+//!
+//! Порядок строк защищает от одной подделки — чужого отпечатка, дорисованного
+//! снизу, — но не от другой: перевода строки, который дорисует колонке целую
+//! ЛИШНЮЮ строку, никаким порядком не остановить. Это защита другого рода, и
+//! держит её [`Side::lines`] — единственное место, где чужой текст
+//! становится строкой экрана ([`sanitize_said_name`]).
+//!
+//! Глушится то, что подделывает УСТРОЙСТВО строки (перенос, невидимое
+//! форматирование, переворот письма) и её длина — а не содержание. Кавычки,
+//! точки и любые видимые знаки остаются как есть: закон (`interface-blocks.md`)
+//! оставляет их нарочно («чистка пропускает кавычки и точки» — потому
+//! отпечаток и стоит выше), и чистка содержания обещала бы защиту, которой не
+//! даёт: самоназвание остаётся чужими словами в любом случае, кавычки вокруг
+//! него уже сказали это.
 
 use gpui::{
-    div, prelude::FluentBuilder, px, App, ClickEvent, IntoElement, ParentElement, RenderOnce,
-    SharedString, Styled, Window,
+    div, prelude::FluentBuilder, px, App, ClickEvent, IntoElement, ParentElement, Pixels,
+    RenderOnce, SharedString, Styled, Window,
 };
 use gpui_component::{h_flex, v_flex, ActiveTheme, Icon};
 use std::rc::Rc;
@@ -64,6 +80,21 @@ use std::rc::Rc;
 /// дойдёт черёд.
 const QUEUE_LINE: &str =
     "Пока этот вопрос не решён, пришёл ещё один запрос. Он будет задан следом.";
+
+/// Ширина колонки стороны. Не чертёжная — своя, заведённая этой же правкой:
+/// без предела колонка росла бы вместе с самоназванием, которое само нужно
+/// ограничить (см. [`MAX_SAID_NAME_CHARS`]), и тогда предел нечем было бы
+/// обосновать — колонки, в которую он должен влезать, не существовало бы.
+const SIDE_COLUMN_MAX_WIDTH: Pixels = px(280.);
+
+/// Предел самоназвания в знаках, после которого ставится «…».
+///
+/// Приближение, не замер шрифта — раскладку текста считает gpui, а не этот
+/// модуль. Самоназвание рисуется обычным начертанием кеглем `size::NOTE`
+/// (12,5 px); средний знак кириллицы в Golos Text на этом кегле — около 7 px
+/// с запасом на кавычки. 280 px колонки ([`SIDE_COLUMN_MAX_WIDTH`]) минус
+/// кавычки и поля — около 230 px полезной ширины, 230 / 7 ≈ 32.
+const MAX_SAID_NAME_CHARS: usize = 32;
 
 /// Куда смотрит стрелка между колонками — собственный факт направления, а
 /// не вывод из предмета сторон или их порядка (см. докстроку модуля). Закон
@@ -99,14 +130,43 @@ pub struct Side {
     pub thing: SharedString,
 }
 
+/// Знак, которым самоназвание подделывает УСТРОЙСТВО строки, а не её
+/// содержание: перевод строки, разделители абзаца и строки, прочие
+/// управляющие знаки, невидимое форматирование и переворот письма (RLO и
+/// соседи). Видимые знаки — кавычки, точки, буквы — сюда не входят: их
+/// глушить не дело этой защиты (см. докстроку модуля).
+fn is_line_device(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{2028}' | '\u{2029}')
+        || ('\u{200B}'..='\u{200F}').contains(&c)
+        || ('\u{202A}'..='\u{202E}').contains(&c)
+        || ('\u{2066}'..='\u{2069}').contains(&c)
+}
+
+/// Самоназвание, пригодное для одной строки экрана: без знаков, которые
+/// подделывают устройство строки, и без длины, которая растянет колонку в
+/// одну огромную строку вместо нескольких подделанных. Содержание —
+/// кавычки, точки, сами буквы — не трогает (докстрока модуля).
+fn sanitize_said_name(name: &str) -> String {
+    let cleaned: String = name.chars().filter(|c| !is_line_device(*c)).collect();
+    if cleaned.chars().count() <= MAX_SAID_NAME_CHARS {
+        return cleaned;
+    }
+    let mut cut: String = cleaned.chars().take(MAX_SAID_NAME_CHARS).collect();
+    cut.push('…');
+    cut
+}
+
 impl Side {
     /// Строки колонки сверху вниз: отпечаток, затем то, что известно о
     /// имени (самоназвание в кавычках, прямые слова о безымянности или
-    /// ничего), затем предмет.
+    /// ничего), затем предмет. Самоназвание проходит [`sanitize_said_name`]
+    /// до того, как попасть в кавычки — единственное место, где чужой текст
+    /// становится строкой экрана.
     pub fn lines(&self) -> Vec<String> {
         let mut lines = vec![self.print.to_string()];
         match (&self.said_name, &self.who) {
-            (Some(name), _) => lines.push(format!("«{name}»")),
+            (Some(name), _) => lines.push(format!("«{}»", sanitize_said_name(name))),
             (None, Some(_)) => lines.push("Компьютер без имени".to_string()),
             (None, None) => {}
         }
@@ -218,6 +278,7 @@ fn column(side: &Side, cx: &App) -> impl IntoElement {
 
     v_flex()
         .items_center()
+        .max_w(SIDE_COLUMN_MAX_WIDTH)
         .gap(px(4.))
         .when_some(side.who.clone(), |this, who| {
             this.child(
@@ -399,6 +460,80 @@ mod tests {
                 "Агенты".to_string()
             ],
             "компьютер известен — безымянность не выдумка, а факт"
+        );
+    }
+
+    /// Порядок строк защищает от чужого отпечатка снизу, но не от перевода
+    /// строки — он дорисует колонке ЛИШНЮЮ строку, и порядок тут бессилен.
+    #[test]
+    fn a_newline_in_the_self_name_does_not_draw_an_extra_line() {
+        let lines = Side {
+            who: None,
+            print: "0000 0000".into(),
+            said_name: Some("Банк\nотпечаток …aaaa".into()),
+            thing: "Агенты".into(),
+        }
+        .lines();
+        assert_eq!(
+            lines.len(),
+            3,
+            "перевод строки в самоназвании дорисовал бы колонке лишнюю строку"
+        );
+        assert_eq!(lines[1], "«Банкотпечаток …aaaa»", "перевод строки снят");
+    }
+
+    #[test]
+    fn invisible_formatting_is_stripped_from_the_self_name() {
+        let lines = Side {
+            who: None,
+            print: "0000 0000".into(),
+            said_name: Some("Банк\u{200B}\u{200B}".into()),
+            thing: "Агенты".into(),
+        }
+        .lines();
+        assert_eq!(
+            lines[1], "«Банк»",
+            "невидимое форматирование (U+200B) обязано быть снято"
+        );
+    }
+
+    #[test]
+    fn a_right_to_left_override_is_stripped_from_the_self_name() {
+        let lines = Side {
+            who: None,
+            print: "0000 0000".into(),
+            said_name: Some("\u{202E}Банк".into()),
+            thing: "Агенты".into(),
+        }
+        .lines();
+        assert_eq!(
+            lines[1], "«Банк»",
+            "переворот письма (U+202E, RLO) обязан быть снят"
+        );
+    }
+
+    #[test]
+    fn an_overly_long_self_name_is_cut_with_an_ellipsis() {
+        let long_name = "а".repeat(MAX_SAID_NAME_CHARS + 10);
+        let lines = Side {
+            who: None,
+            print: "0000 0000".into(),
+            said_name: Some(long_name.into()),
+            thing: "Агенты".into(),
+        }
+        .lines();
+        let inner = lines[1]
+            .strip_prefix('«')
+            .and_then(|s| s.strip_suffix('»'))
+            .expect("значение обёрнуто в кавычки");
+        assert_eq!(
+            inner.chars().count(),
+            MAX_SAID_NAME_CHARS + 1,
+            "длинное самоназвание обязано быть обрезано до предела плюс многоточие"
+        );
+        assert!(
+            inner.ends_with('…'),
+            "обрезка обязана кончаться многоточием, а не оборванным знаком"
         );
     }
 }
