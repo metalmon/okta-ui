@@ -899,4 +899,13 @@ pub mod height {
     /// Крупнее чертёжных 26: на 125 % это 32 физических пикселя, и по крестику
     /// панели перестают промахиваться. Значок внутри остался прежним.
     pub const GLYPH_BOX: Pixels = px(30.);
+
+    /// Ширина полоза переключателя на чипе.
+    pub const SWITCH_W: Pixels = px(32.);
+    /// Высота полоза. Правило: `SWITCH_THUMB + 2 * SWITCH_PAD == SWITCH_H`.
+    pub const SWITCH_H: Pixels = px(18.);
+    /// Кругляш внутри полоза.
+    pub const SWITCH_THUMB: Pixels = px(14.);
+    /// Поле между кругляшом и краем полоза.
+    pub const SWITCH_PAD: Pixels = px(2.);
 }
