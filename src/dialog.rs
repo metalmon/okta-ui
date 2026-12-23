@@ -243,34 +243,24 @@ mod tests {
     /// `apply` требует настоящий `gpui_component::dialog::Dialog`
     /// (`Dialog::new` берёт `&mut App` ради `FocusHandle`), а значит и
     /// настоящий контекст — тот же, что заведён для проб темы (`theme.rs`,
-    /// `#[gpui::test]`/`TestAppContext`). Паника ловится вручную
-    /// (`catch_unwind`), а не атрибутом `#[should_panic]`: `gpui::test`
-    /// разворачивает тело в свой собственный `#[test]`-обвес
-    /// (`gpui-pre-macros`, `test.rs`), и как он поведёт себя с чужим
-    /// `#[should_panic]` поверх — отдельный вопрос, который эта проба не
-    /// обязана решать за него.
+    /// `#[gpui::test]`/`TestAppContext`). Паника взята средством языка
+    /// (`#[should_panic]`), не своей ловушкой: `catch_unwind` потребовал
+    /// бы `Debug` у значения, которого набор не даёт, и свою замену
+    /// пришлось бы городить ради того, что уже есть готовым.
+    ///
+    /// Живёт только в отладочной сборке (`#[cfg(debug_assertions)]`):
+    /// `debug_assert!` в выпускной пропадает, и эта проба, ожидая от
+    /// него панику, падала бы под `--release` не по вине самого
+    /// `debug_assert!`, а по вине режима — ту же ошибку легко принять
+    /// за первую и снять совсем не то.
+    #[cfg(debug_assertions)]
     #[gpui::test]
+    #[should_panic(expected = "у диалога нет on_close")]
     fn an_unnotified_close_panics_in_debug(cx: &mut gpui::TestAppContext) {
         cx.update(|cx| {
             gpui_component::init(cx);
             let dialog = gpui_component::dialog::Dialog::new(cx);
-
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                Dialog::new("x", "y").apply(dialog)
-            }));
-
-            let panic = result.expect_err(
-                "без on_close debug_assert обязан поднять панику — диалог закрылся бы молча",
-            );
-            let message = panic
-                .downcast_ref::<String>()
-                .cloned()
-                .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
-                .unwrap_or_default();
-            assert!(
-                message.contains("у диалога нет on_close"),
-                "паника случилась, но не та: {message}"
-            );
+            Dialog::new("x", "y").apply(dialog);
         });
     }
 }
