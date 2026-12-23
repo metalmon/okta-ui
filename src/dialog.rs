@@ -1,59 +1,52 @@
-//! Обычный диалог: коробка посреди окна, за ней окно приглушено, но видно.
+//! Обычный диалог: содержимое для слоя набора, не свой орган поверх окна.
 //!
 //! # Граница с «важным вопросом» (`ask.rs`)
 //!
-//! Критерий «кто позвал и есть ли срок», которым делят окно [`crate::Ask`]
-//! и [`Dialog`], называет докстрока модуля `ask.rs` — он один, и повторять
-//! его здесь второй раз значит завести вторую докстроку одного факта.
+//! [`crate::Ask`] — содержимое, которое `render` ставит в дерево раздела:
+//! оно живёт там же, где разделы, рейка, панель. [`Dialog`] — зов в чужой
+//! слой `gpui-component` (`WindowExt::open_dialog`), вне этого дерева: его
+//! не вставляют в раскладку, его ОТКРЫВАЮТ. Проверяемо по тому, где
+//! каждый живёт, а не по описанию ощущения модальности — полный разбор
+//! границы («кто позвал и есть ли срок») стоит в докстроке `ask.rs`, он
+//! один, и повторять его здесь не буду.
 //!
-//! Из того же разделения и разница в запретах: у `Ask` меню и красный под
-//! прямым запретом
-//! (сторож `tests/the_ask_has_no_menu_or_red.rs`) — там решение всегда
-//! одно, да или нет, и второго пути к нему нет. У `Dialog` такого запрета
-//! нет: его решение может быть необратимым («Отозвать», «Удалить»), а у
-//! необратимого в этом ящике есть законный цвет (`button.rs`: «красная —
-//! только для необратимого») — отбирать его здесь значило бы прятать от
-//! человека то, что он отбирает решением. `Dialog` может быть и вовсе без
-//! решения — просто сообщением ([`Dialog::has_foot`]) — и тогда крестик
-//! единственный выход.
+//! # Строй держит набор, содержимое — мы
 //!
-//! # Строй
+//! Коробку посреди окна, приглушение фона за ней, закрытие по `Esc` и по
+//! щелчку мимо — всё это уже умеет `gpui_component::dialog::Dialog` и
+//! `Window::open_dialog` (прочитано по исходнику набора: `dialog/dialog.rs`,
+//! `root.rs`, `window_ext.rs`). Писать это заново значило бы переписать
+//! то же самое набором же данных, только нашим и неполным: слоя, которым
+//! стек диалогов рисует себя, у нас никогда и не было бы. Наше здесь —
+//! только то, чего у набора нет:
 //!
-//! Шапка — заголовок и ✕ (закрывает диалог тем же обработчиком, что и
-//! тихая «Отмена» внизу — это один и тот же исход, не два). Тело — строка
-//! [`Dialog::says`] о последствии и, при нужде, [`crate::Rows`]. Подвал
-//! есть только там, где есть решение ([`Dialog::has_foot`]): нет действия —
-//! нет и подвала, сообщение закрывают крестиком. Есть действие — оно
-//! приходит в подвал не одно: рядом всегда тихая «Отмена»
-//! ([`Dialog::cancel_label`]), потому что отмена — законный исход, а не
-//! сорванное действие.
+//! - правило содержимого: строка называет ПОСЛЕДСТВИЕ, не переспрашивает
+//!   («вы уверены?» запрещено тем же законом, что у `Ask`);
+//! - подвал только там, где есть решение ([`Dialog::has_foot`]), и решение
+//!   приходит не одно: тихая «Отмена» ([`Dialog::cancel_label`]) рядом с
+//!   действием — отмена законный исход, а не сорванное действие;
+//! - оба выхода, которые рисуем мы (крестик — у набора готовый, «Отмена» —
+//!   наша), закрывают диалог ОДНИМ обработчиком, а не двумя, которые
+//!   однажды разойдутся.
 //!
-//! # `Esc` — чужая клавиша, не третий обработчик
+//! # Кто открывает — факт для зовущего, не для нашего пересказа
 //!
-//! Закрыть диалог можно крестиком, тихой «Отмена» и клавишей `Esc` — но
-//! это не три обработчика, а один факт с тремя дверьми. Орган клавиатуру
-//! не держит вовсе (ни поля, ни `key()`, как у [`crate::Panel`] во время
-//! правки имени): `Esc` в этом ящике — забота зовущего приложения
-//! (`examples/gallery.rs`, `KeyBinding::new("escape", ClosePanel, …)`),
-//! и приложению достаточно направить её на тот же [`Dialog::on_close`],
-//! что уже получили крестик и «Отмена» — заводить диалогу отдельное поле
-//! под `Esc` значило бы хранить один факт закрытия на лишнем носителе.
-//! `Ask` эту клавишу не трогает по той же причине: ни у одного из органов
-//! ящика нет собственной клавиатуры, кроме [`crate::Panel`], которому
-//! есть что терять — незаконченную правку имени.
+//! [`Dialog`] не зовёт `window.open_dialog` сам: у него при разборе нет ни
+//! окна, ни причины решать, КОГДА открыться — это решает зовущий (клик по
+//! кнопке, ответ сети, что угодно). [`Dialog::apply`] лишь переносит
+//! описанное содержимое на `gpui_component::dialog::Dialog`, который уже
+//! открыт набором; как это выглядит вместе, см. докстроку `apply` — там,
+//! где зовущий это увидит, когда откроет диалог сам.
 
-use gpui::{
-    div, prelude::FluentBuilder, px, App, ClickEvent, IntoElement, ParentElement, Pixels,
-    RenderOnce, SharedString, Styled, Window,
-};
-use gpui_component::{h_flex, v_flex, ActiveTheme};
+use gpui::{div, prelude::FluentBuilder, px, App, ClickEvent, ElementId, ParentElement, Pixels, SharedString, Styled, Window};
+use gpui_component::{h_flex, WindowExt};
 
-/// Надпись тихого выхода — один носитель на то, что рисуется в подвале и
-/// что отдаёт [`Dialog::cancel_label`]: переписанная по месту строка рано
+/// Надпись тихого выхода — один носитель на то, что рисует [`Dialog::apply`]
+/// и что отдаёт [`Dialog::cancel_label`]: переписанная по месту строка рано
 /// или поздно разойдётся с тем, что видит проба.
 const CANCEL_LABEL: &str = "Отмена";
 
-/// Поле коробки от края до содержимого, с каждой стороны.
+/// Поле коробки, которое [`Dialog::apply`] отдаёт набору через `.p(PAD)`.
 ///
 /// Чертежа у этого органа нет, и мерить само число нечем: 20 выбрано на
 /// глаз, тот же порядок, что поля [`crate::Panel`] (`px(18.)`/`px(22.)`
@@ -61,7 +54,8 @@ const CANCEL_LABEL: &str = "Отмена";
 /// [`BOX_WIDTH`], и довод там.
 const PAD: Pixels = px(20.);
 
-/// Ширина коробки.
+/// Ширина коробки, которую [`Dialog::apply`] отдаёт набору через
+/// `.w(BOX_WIDTH)` (у набора своя умолчальная — 448, наша своя).
 ///
 /// Само число выбрано, не вычислено — мерить его нечем. Но нижнюю границу
 /// есть чем держать, и это независимый факт, а не круг: пол строк
@@ -73,8 +67,8 @@ const PAD: Pixels = px(20.);
 /// единственно верное, оно просто ей не противоречит.
 const BOX_WIDTH: Pixels = px(400.);
 
-#[derive(IntoElement)]
 pub struct Dialog {
+    id: ElementId,
     title: SharedString,
     says: Option<SharedString>,
     rows: Option<crate::Rows>,
@@ -83,8 +77,15 @@ pub struct Dialog {
 }
 
 impl Dialog {
-    pub fn new(title: impl Into<SharedString>) -> Self {
+    /// `id` — личность ЭТОГО диалога, не слова на экране: набор умеет
+    /// держать несколько диалогов разом (`root.rs`, `active_dialogs` —
+    /// стек, не один слот), и рисует их сиблингами в одном списке. Без
+    /// своего `id` у «Отмена» остался бы постоянный опознаватель, и два
+    /// одновременно открытых диалога столкнулись бы им в одном перечне —
+    /// тот же разряд, по которому [`crate::Ask`] уже завёл `id` заявки.
+    pub fn new(id: impl Into<ElementId>, title: impl Into<SharedString>) -> Self {
         Self {
+            id: id.into(),
             title: title.into(),
             says: None,
             rows: None,
@@ -116,8 +117,8 @@ impl Dialog {
         self
     }
 
-    /// Закрытие: зовётся и крестиком, и тихой «Отмена» — у обоих один
-    /// исход, диалог закрылся без действия.
+    /// Закрытие: зовётся и крестиком набора, и нашей тихой «Отмена» — у
+    /// обоих один исход, диалог закрылся без действия.
     pub fn on_close(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -132,83 +133,83 @@ impl Dialog {
         self.action.is_some()
     }
 
-    /// Надпись тихого выхода подвала — та же, что рисует отрисовка; сторож
-    /// `tests/the_dialog_closes_through_one_handler.rs` проверяет, что она
-    /// не переписана там буквально вторым носителем.
+    /// Надпись тихого выхода подвала — та же, что рисует [`Dialog::apply`];
+    /// сторож `tests/the_dialog_closes_through_one_handler.rs` проверяет,
+    /// что она не переписана там буквально вторым носителем.
     pub fn cancel_label(&self) -> &'static str {
         CANCEL_LABEL
     }
-}
 
-impl RenderOnce for Dialog {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let t = cx.theme();
+    /// Переносит описанное содержимое на диалог набора, уже открытый
+    /// `window.open_dialog`. Зовущий зовёт сам, примерно так:
+    ///
+    /// ```ignore
+    /// window.open_dialog(cx, move |dialog, window, cx| {
+    ///     okta_ui::Dialog::new("revoke", "Отозвать разрешение?")
+    ///         .says("Доступ отозван для всех, кто им пользуется")
+    ///         .action(okta_ui::Button::new("do", "Отозвать").primary())
+    ///         .on_close(|_, _, _| { /* ... */ })
+    ///         .apply(dialog)
+    /// });
+    /// ```
+    ///
+    /// `apply` не открывает ничего сам: у него нет причины решать, КОГДА
+    /// это нужно — решает зовущий. Слой, приглушение фона, `Esc` и щелчок
+    /// мимо — умолчания самого набора (`overlay`, `overlay_closable`,
+    /// `keyboard`), здесь они не названы ни разу, потому что не наши. `cx`
+    /// и `window` ему тоже не нужны: содержимое, которое он кладёт на
+    /// диалог, красит себя само, при своей собственной отрисовке позже.
+    pub fn apply(self, dialog: gpui_component::dialog::Dialog) -> gpui_component::dialog::Dialog {
+        debug_assert!(
+            self.on_close.is_some(),
+            "у диалога нет on_close — набор закроет его по Esc, щелчку мимо и крестику молча, а зовущий не узнает, что он закрылся"
+        );
+
         let has_foot = self.has_foot();
         let cancel_label = self.cancel_label();
-        let on_close_x = self.on_close.clone();
-        let on_close_cancel = self.on_close.clone();
+        let cancel_id = ElementId::from((self.id.clone(), "cancel"));
+        let on_close_for_dialog = self.on_close.clone();
+        let on_close_for_cancel = self.on_close;
 
-        v_flex()
-            .size_full()
-            .bg(t.overlay)
-            .items_center()
-            .justify_center()
-            .child(
-                v_flex()
-                    .w(BOX_WIDTH)
-                    .bg(t.popover)
-                    .border_1()
-                    .border_color(t.border)
-                    .rounded(t.radius_lg)
-                    .shadow_lg()
-                    .p(PAD)
-                    .gap(px(14.))
-                    .child(
-                        h_flex()
-                            .items_start()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(crate::theme::size::PANEL)
-                                    .font_weight(crate::theme::weight::HEADING)
-                                    .child(self.title),
-                            )
-                            .child(
-                                crate::IconButton::bare("dialog-close", "icons/x.svg").on_click(
-                                    move |e, window, cx| {
-                                        if let Some(h) = &on_close_x {
-                                            h(e, window, cx)
-                                        }
-                                    },
-                                ),
+        dialog
+            .title(self.title)
+            .w(BOX_WIDTH)
+            .p(PAD)
+            .when_some(self.says, |d, says| {
+                d.child(div().text_size(crate::theme::size::ITEM).child(says))
+            })
+            .when_some(self.rows, |d, rows| d.child(rows))
+            .on_close(move |e, window, cx| {
+                if let Some(h) = &on_close_for_dialog {
+                    h(e, window, cx)
+                }
+            })
+            // Внешний гейт решает, есть ли сама строка подвала с её
+            // отступом; `when_some` внутри — отдельная развилка о том,
+            // какое дитя в неё встанет (приём `Panel`: `has_foot()` уже
+            // гарантирует `self.action.is_some()`, но это две РАЗНЫЕ
+            // развилки — есть ли подвал и что в нём — а не вторая мера
+            // одного факта, названная дважды).
+            .when(has_foot, |d| {
+                d.footer(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .gap_2()
+                        .child(div().flex_1())
+                        .child(
+                            crate::Button::new(cancel_id, cancel_label).on_click(
+                                move |e, window, cx| {
+                                    window.close_dialog(cx);
+                                    if let Some(h) = &on_close_for_cancel {
+                                        h(e, window, cx)
+                                    }
+                                },
                             ),
-                    )
-                    .when_some(self.says, |this, says| {
-                        this.child(div().text_size(crate::theme::size::ITEM).child(says))
-                    })
-                    .when_some(self.rows, |this, rows| this.child(rows))
-                    .when(has_foot, |this| {
-                        this.child(
-                            h_flex()
-                                .w_full()
-                                .items_center()
-                                .gap_2()
-                                .child(div().flex_1())
-                                .child(
-                                    crate::Button::new("dialog-cancel", cancel_label).on_click(
-                                        move |e, window, cx| {
-                                            if let Some(h) = &on_close_cancel {
-                                                h(e, window, cx)
-                                            }
-                                        },
-                                    ),
-                                )
-                                .when_some(self.action, |this, action| this.child(action)),
                         )
-                    }),
-            )
+                        .when_some(self.action, |this, action| this.child(action)),
+                )
+            })
     }
 }
 
@@ -219,14 +220,15 @@ mod tests {
     #[test]
     fn a_dialog_without_an_action_is_a_message() {
         assert!(
-            !Dialog::new("Код скопирован").has_foot(),
+            !Dialog::new("copied", "Код скопирован").has_foot(),
             "сообщению решать нечего — закрывают крестиком, подвал ему не нужен"
         );
     }
 
     #[test]
     fn an_action_brings_the_quiet_way_out_with_it() {
-        let d = Dialog::new("Отозвать разрешение?").action(crate::Button::new("revoke", "Отозвать"));
+        let d = Dialog::new("revoke", "Отозвать разрешение?")
+            .action(crate::Button::new("revoke-do", "Отозвать"));
         assert!(
             d.has_foot(),
             "без подвала у действия нет тихого выхода — отменить было бы нечем, кроме крестика и Esc, и путь отказа исчез бы с глаз"
