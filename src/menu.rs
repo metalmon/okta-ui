@@ -299,7 +299,20 @@ where
                                     v_flex()
                                         .flex_1()
                                         .gap(px(1.))
-                                        .child(label.clone())
+                                        // Имя пункта весом, а не только
+                                        // цветом: подпись под ним того же
+                                        // роста, и одного оттенка мало —
+                                        // строки сливаются в один блок, и
+                                        // непонятно, где имя раздела, а где
+                                        // рассказ о нём. Вес тот же, каким
+                                        // чип отличает имя от подписи.
+                                        .child(
+                                            div()
+                                                .when(note.is_some(), |this| {
+                                                    this.font_weight(crate::theme::weight::NAME)
+                                                })
+                                                .child(label.clone()),
+                                        )
                                         .when_some(note.clone(), |this, note| {
                                             this.child(
                                                 div()
