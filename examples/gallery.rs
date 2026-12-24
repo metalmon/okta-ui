@@ -282,6 +282,10 @@ struct Bar {
     current: Entity<Current>,
     over: Entity<OverMode>,
     overlay: Entity<Overlay>,
+    /// Своя полоса заголовка или стандартная (набора). Витрина держит обе
+    /// рядом нарочно: разница видна только живьём — как окно тащится, какие
+    /// кнопки справа и есть ли среди них разворот.
+    standard: bool,
     /// Раскрыт ли поиск в полосе заголовка. Своё поле у самой полосы: кто
     /// ищет, тот и помнит — разделу под полосой это состояние не нужно.
     finding: bool,
@@ -304,6 +308,7 @@ impl Render for Bar {
         let toggle_overlay = self.overlay.clone();
         let finding = self.finding;
         let find_state = self.find.clone();
+        let standard = self.standard;
         let me = cx.entity();
 
         // Полоса заголовка — орган ящика, а не набора: у набора кнопки
@@ -312,7 +317,12 @@ impl Render for Bar {
         // Здесь он снят выбором — окно витрины выверено по ширине, и
         // растянутое на широкий экран оно рвёт строку.
         okta_ui::Chrome::new("window-chrome")
-            .maximize(false)
+            .standard(self.standard)
+            // Витрина держит все три кнопки и у своей полосы — чтобы разницу
+            // с набором можно было сверить кнопка в кнопку, а не на словах.
+            // Приложение, которому разворот не положен, гасит его
+            // `maximize(false)` — и только у своей: просить об этом набор
+            // значит получить панику в отладке (докстрока органа).
             .child(
             h_flex()
                 .gap(px(2.))
@@ -365,7 +375,10 @@ impl Render for Bar {
                         };
                     }
                     this.child(
-                        div().pl(px(8.)).child(tabs.on_select(move |at: &usize, _, cx| {
+                        // Блок вкладок тянется во всю высоту полосы, а соседние
+                        // значки остаются по её середине: `self_stretch` просит
+                        // этого только для себя.
+                        div().self_stretch().pl(px(8.)).child(tabs.on_select(move |at: &usize, _, cx| {
                             let screen = Screen::all()[*at].0;
                             goto.update(cx, |c, cx| {
                                 c.go(screen);
@@ -445,6 +458,24 @@ impl Render for Bar {
                     })
                     .on_click(|_, _, cx| toggle_half(cx)),
                 )
+                // Какая полоса заголовка под всем этим — своя или набора.
+                // Витрина переключает их живьём: разница в том, как окно
+                // тащится и есть ли справа разворот, и на снимке её не видно.
+                .child({
+                    let me = me.clone();
+                    IconButton::bare("toggle-chrome", "icons/app-window.svg")
+                        .tooltip(if standard {
+                            "Полоса набора: все три кнопки окна"
+                        } else {
+                            "Своя полоса: разворота нет"
+                        })
+                        .on_click(move |_, _, cx| {
+                            me.update(cx, |bar, cx| {
+                                bar.standard = !bar.standard;
+                                cx.notify();
+                            });
+                        })
+                })
                 // Поиск живёт в самой полосе заголовка, а не отдельной
                 // строкой под ней: строка отняла бы высоту у раздела ради
                 // того, чем пользуются урывками. Пока не нужен — он один
@@ -1578,6 +1609,7 @@ fn main() {
                     current: current.clone(),
                     over: over.clone(),
                     overlay,
+                    standard: false,
                     finding: false,
                     find: cx.new(|cx| {
                         InputState::new(window, cx).placeholder("Поиск по разделу")
