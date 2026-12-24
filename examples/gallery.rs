@@ -161,6 +161,11 @@ impl Current {
 
 struct PanelOpen(bool);
 
+/// Идёт ли ЗАВЕДЕНИЕ нового предмета. Отдельной сущностью от [`PanelOpen`]:
+/// «панель открыта» и «панель показывает форму заведения» — разные вопросы, и
+/// сводить их в одно значило бы завести вторую меру одного факта.
+struct PanelNew(bool);
+
 /// Развёрнута ли рейка. Своей сущностью: ширину столбца читает строй, а
 /// подписи рисует сама рейка, и оба должны видеть одно и то же.
 struct RailOpen(bool);
@@ -519,12 +524,51 @@ struct PanelName {
 /// правит имя на месте — все три состояния `Panel` сразу.
 struct Side {
     open: Entity<PanelOpen>,
+    /// Форма заведения — второй вид панели: см. [`Side::render`].
+    making: Entity<PanelNew>,
     name: Entity<PanelName>,
     name_field: Entity<InputState>,
+    /// Поля формы заведения.
+    new_host: Entity<InputState>,
+    new_port: Entity<InputState>,
 }
 
 impl Render for Side {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // **Панель бывает двух видов, и оба показаны здесь.** Второй —
+        // ЗАВЕДЕНИЕ: в нём поля ввода, меню нет (над чем его открывать, если
+        // предмета ещё нет), возврата нет (возвращаться некуда), а внизу
+        // пара «Отмена» и «Создать». Это законное исключение из правила «одна
+        // значимая кнопка справа» — отказ занимает место возврата.
+        if self.making.read(cx).0 {
+            let cancel = self.making.clone();
+            let create = self.making.clone();
+            return okta_ui::Panel::new("Новый сервер")
+                .second(Button::new("cancel-new", "Отмена").foot().on_click(
+                    move |_, _, cx| {
+                        cancel.update(cx, |m, cx| {
+                            m.0 = false;
+                            cx.notify();
+                        });
+                    },
+                ))
+                .action(Button::new("create-new", "Создать").primary().foot().on_click(
+                    move |_, _, cx| {
+                        create.update(cx, |m, cx| {
+                            m.0 = false;
+                            cx.notify();
+                        });
+                    },
+                ))
+                .child(
+                    v_flex()
+                        .gap_4()
+                        .child(okta_ui::Field::new("Адрес", &self.new_host).mono(true))
+                        .child(okta_ui::Field::new("Порт", &self.new_port).mono(true)),
+                )
+                .into_any_element();
+        }
+
         let shut = {
             let open = self.open.clone();
             move |cx: &mut App| {
@@ -596,6 +640,7 @@ impl Render for Side {
                             .row(Row::new("Слушает").value("8443")),
                     ),
             )
+            .into_any_element()
     }
 }
 
@@ -672,6 +717,8 @@ fn state_mark(mark: Mark, word: &str, cx: &App) -> impl IntoElement {
 struct Work {
     current: Entity<Current>,
     open: Entity<PanelOpen>,
+    /// Та же сущность, что у [`Side`]: отсюда форму заведения открывают.
+    making: Entity<PanelNew>,
     /// Раскрыто ли «Дополнительно». Открытость держит вызывающий: органы
     /// набора управляемые, своего состояния у них нет.
     more_open: bool,
@@ -1334,6 +1381,23 @@ impl Work {
                     .line()
                     .danger("Удалить сервер", |_, _| {}),
             )
+            // Второй вид панели: форма ЗАВЕДЕНИЯ. Без него витрина
+            // показывала только чтение, и `Panel::second` с полями ввода не
+            // нашёл бы никто — владелец спросил об этом первым делом.
+            .child(
+                Button::new("new-panel", "Завести сервер").on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.making.update(cx, |m, cx| {
+                            m.0 = true;
+                            cx.notify();
+                        });
+                        this.open.update(cx, |o, cx| {
+                            o.0 = true;
+                            cx.notify();
+                        });
+                    },
+                )),
+            )
             .child(
                 Button::new("open-panel", if open { "Закрыть панель" } else { "Открыть панель" })
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1615,13 +1679,20 @@ fn main() {
                 });
                 let panel_name_field =
                     cx.new(|cx| InputState::new(window, cx).default_value("Запуск шлюза"));
-                let panel = cx.new(|_| Side {
+                let making = cx.new(|_| PanelNew(false));
+                let panel = cx.new(|cx| Side {
                     open: open.clone(),
+                    making: making.clone(),
                     name: panel_name,
                     name_field: panel_name_field,
+                    new_host: cx.new(|cx| {
+                        InputState::new(window, cx).placeholder("srv-02.example.test")
+                    }),
+                    new_port: cx.new(|cx| InputState::new(window, cx).placeholder("8443")),
                 });
                 let over = cx.new(|_| OverMode(false));
                 let work = cx.new(|cx| Work {
+                    making: making.clone(),
                     current: current.clone(),
                     open: open.clone(),
                     more_open: false,
