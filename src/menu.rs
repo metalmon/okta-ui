@@ -26,6 +26,9 @@ enum Item {
     /// Обычное действие.
     Act {
         label: SharedString,
+        /// Вторая строка: чем раздел занят. Нужна там, где имя само за себя
+        /// не говорит — а под бутербродом лежат как раз такие.
+        note: Option<SharedString>,
         danger: bool,
         /// Нынешний выбор: отмечается галочкой справа.
         current: bool,
@@ -115,8 +118,29 @@ where
     ) -> Self {
         Rc::make_mut(&mut self.items).push(Item::Act {
             label: label.into(),
+            note: None,
             danger: false,
             current,
+            on_click: Rc::new(on_click),
+        });
+        self
+    }
+
+    /// Пункт с подстрокой: имя сверху, чем занят — снизу приглушённым.
+    ///
+    /// Заводится там, где одного имени мало. Под бутербродом вкладок лежат
+    /// именно такие разделы: в них ходят редко, и имя человек узнаёт не сразу.
+    pub fn item_note(
+        mut self,
+        label: impl Into<SharedString>,
+        note: impl Into<SharedString>,
+        on_click: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        Rc::make_mut(&mut self.items).push(Item::Act {
+            label: label.into(),
+            note: Some(note.into()),
+            danger: false,
+            current: false,
             on_click: Rc::new(on_click),
         });
         self
@@ -129,6 +153,7 @@ where
     ) -> Self {
         Rc::make_mut(&mut self.items).push(Item::Act {
             label: label.into(),
+            note: None,
             danger: false,
             current: false,
             on_click: Rc::new(on_click),
@@ -144,6 +169,7 @@ where
     ) -> Self {
         Rc::make_mut(&mut self.items).push(Item::Act {
             label: label.into(),
+            note: None,
             danger: true,
             current: false,
             on_click: Rc::new(on_click),
@@ -215,7 +241,6 @@ where
                         Side::Down => this.rounded_tl(px(0.)),
                         Side::Up => this.rounded_bl(px(0.)),
                     })
-                    .shadow_lg()
                     .p(px(5.))
                     .gap(px(1.))
                     .children(
@@ -228,6 +253,7 @@ where
                             .into_any_element(),
                         Item::Act {
                             label,
+                            note,
                             danger,
                             current,
                             on_click,
@@ -242,7 +268,13 @@ where
                                 // темы (4). Стояло `px(6.)` — четвёртое
                                 // значение в ящике, где власть обещает два.
                                 .rounded(t.radius)
-                                .text_size(crate::theme::size::ITEM)
+                                // Кегль как у вкладок, а не из нашей шкалы:
+                                // меню стоит вплотную к полосе вкладок и
+                                // читается с ними одной семьёй. Вкладка берёт
+                                // размер у набора (`text_sm`), и мы берём тот
+                                // же — близкое, но своё число читалось бы
+                                // рассогласованием.
+                                .text_sm()
                                 .cursor_pointer()
                                 .tab_index(0)
                                 .when(*danger, |this| this.text_color(t.danger))
@@ -263,7 +295,20 @@ where
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .child(div().flex_1().child(label.clone()))
+                                .child(
+                                    v_flex()
+                                        .flex_1()
+                                        .gap(px(1.))
+                                        .child(label.clone())
+                                        .when_some(note.clone(), |this, note| {
+                                            this.child(
+                                                div()
+                                                    .text_size(crate::theme::size::LABEL)
+                                                    .text_color(t.muted_foreground)
+                                                    .child(note),
+                                            )
+                                        }),
+                                )
                                 // Галочка у нынешнего выбора — та же, что у
                                 // отметки чипа: один знак на всё окно.
                                 .when(*current, |this| {

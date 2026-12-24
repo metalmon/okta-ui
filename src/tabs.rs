@@ -45,6 +45,9 @@ type SelectHandler = Rc<dyn Fn(&usize, &mut Window, &mut App)>;
 
 struct Item {
     label: SharedString,
+    /// Чем раздел занят — второй строкой в меню. Есть только у спрятанных: в
+    /// полосе подписи не нужны, там имена на виду и привычны.
+    note: Option<SharedString>,
     /// Под бутербродом ли вкладка. Ставит зовущий: см. докстроку модуля.
     hidden: bool,
 }
@@ -71,6 +74,7 @@ impl Tabs {
     pub fn tab(mut self, label: impl Into<SharedString>) -> Self {
         self.items.push(Item {
             label: label.into(),
+            note: None,
             hidden: false,
         });
         self
@@ -78,9 +82,18 @@ impl Tabs {
 
     /// Прочая вкладка: живёт под бутербродом, а в полосу выходит, пока она
     /// текущая.
-    pub fn more(mut self, label: impl Into<SharedString>) -> Self {
+    ///
+    /// Подпись обязательна, и это не придирка: под бутерброд уходят разделы,
+    /// в которые ходят редко, и одного имени там мало. В полосе подписей нет
+    /// — там имена на виду и привычны.
+    pub fn more(
+        mut self,
+        label: impl Into<SharedString>,
+        note: impl Into<SharedString>,
+    ) -> Self {
         self.items.push(Item {
             label: label.into(),
+            note: Some(note.into()),
             hidden: true,
         });
         self
@@ -163,8 +176,9 @@ impl RenderOnce for Tabs {
                     ));
                 for at in under_more {
                     let label = self.items[at].label.clone();
+                    let note = self.items[at].note.clone().unwrap_or_default();
                     let handler = on_select.clone();
-                    menu = menu.item(label, move |window, cx| {
+                    menu = menu.item_note(label, note, move |window, cx| {
                         if let Some(handler) = &handler {
                             handler(&at, window, cx);
                         }
@@ -196,9 +210,9 @@ mod tests {
         Tabs::new("t")
             .tab("Связь")
             .tab("Разрешения")
-            .more("Инструменты")
-            .more("Журнал")
-            .more("Настройки")
+            .more("Инструменты", "проверки и починка")
+            .more("Журнал", "что происходило")
+            .more("Настройки", "вид, комплект, прочее")
     }
 
     #[test]

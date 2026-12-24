@@ -71,6 +71,20 @@ impl Screen {
         ]
     }
 
+    /// Чем раздел занят — второй строкой в бутерброде. Нужна спрятанным: в
+    /// них ходят редко, и одного имени мало.
+    fn note(self) -> &'static str {
+        match self {
+            Screen::Lists => "чипы, отметки, плотные строки",
+            Screen::Progress => "шаги, полоса хода, журнал",
+            Screen::Forms => "поля, выбор, переключатели",
+            Screen::Tree => "узлы, листья, цепочка доступа",
+            Screen::Entry => "вход и поиск",
+            Screen::Panel => "панель, диалоги, правка имени",
+            Screen::Ask => "важный вопрос на всё окно",
+        }
+    }
+
     fn title(self) -> &'static str {
         Screen::all()
             .into_iter()
@@ -332,7 +346,13 @@ impl Render for Chrome {
                     for (i, (_, name, _)) in Screen::all().iter().enumerate() {
                         // Первые четыре важны, прочие уходят под кнопку: что
                         // важно, знает витрина, а не орган.
-                        tabs = if i < 4 { tabs.tab(*name) } else { tabs.more(*name) };
+                        tabs = if i < 4 {
+                            tabs.tab(*name)
+                        } else {
+                            // Подпись у спрятанного раздела обязательна: в них
+                            // ходят редко, и одного имени мало.
+                            tabs.more(*name, Screen::all()[i].0.note())
+                        };
                     }
                     this.child(
                         div().pl(px(8.)).child(tabs.on_select(move |at: &usize, _, cx| {
