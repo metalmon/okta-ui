@@ -322,34 +322,26 @@ impl Render for Chrome {
                 // сам `Shell` (`PanelMode::Over`) — рейки в этом режиме нет
                 // вовсе, и переключать раздел больше нечем, кроме как здесь.
                 .when(over, |this| {
+                    // Вкладки в шапке: важные в полосе, прочие под
+                    // бутербродом. Орган ящика — `Tabs`; он же гасит нажатие,
+                    // чтобы полоса заголовка не уводила окно вместо выбора.
+                    let goto = goto.clone();
+                    let mut tabs = okta_ui::Tabs::new("over-tabs").current(
+                        Screen::all().iter().position(|(s, _, _)| *s == now).unwrap_or(0),
+                    );
+                    for (i, (_, name, _)) in Screen::all().iter().enumerate() {
+                        // Первые четыре важны, прочие уходят под кнопку: что
+                        // важно, знает витрина, а не орган.
+                        tabs = if i < 4 { tabs.tab(*name) } else { tabs.more(*name) };
+                    }
                     this.child(
-                        // Вкладки — чужой орган, и гасить нажатие за него
-                        // некому: без этого полоса заголовка увела бы окно
-                        // вместо переключения раздела. У наших кнопок то же
-                        // самое сделано внутри (`IconButton`).
-                        div()
-                            .pl(px(8.))
-                            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
-                                cx.stop_propagation()
-                            })
-                            .child(
-                            TabBar::new("over-tabs")
-                                .segmented()
-                                .selected_index(
-                                    Screen::all()
-                                        .iter()
-                                        .position(|(s, _, _)| *s == now)
-                                        .unwrap_or(0),
-                                )
-                                .on_click(move |i: &usize, _, cx| {
-                                    let screen = Screen::all()[*i].0;
-                                    goto.update(cx, |c, cx| {
-                                        c.go(screen);
-                                        cx.notify();
-                                    });
-                                })
-                                .children(Screen::all().map(|(_, name, _)| name)),
-                        ),
+                        div().pl(px(8.)).child(tabs.on_select(move |at: &usize, _, cx| {
+                            let screen = Screen::all()[*at].0;
+                            goto.update(cx, |c, cx| {
+                                c.go(screen);
+                                cx.notify();
+                            });
+                        })),
                     )
                 })
                 // Режим «поверх» — выбор вида, а не вынужденность узким

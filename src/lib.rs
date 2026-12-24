@@ -101,6 +101,7 @@ mod sel;
 mod tree;
 mod who;
 mod shell;
+pub mod tabs;
 pub mod theme;
 
 /// Половина вида — то, чем зовут [`theme::mode`].
@@ -126,6 +127,7 @@ pub use panel::{KeyAnswer, Panel};
 pub use rail::{Rail, RailItem};
 pub use sel::Sel;
 pub use rows::{Key, Row, Rows};
+pub use tabs::Tabs;
 pub use tree::{Leaf, Srv};
 pub use who::Who;
 pub use shell::{
