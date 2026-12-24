@@ -15,9 +15,9 @@
 //! высота, рамка фокуса, каретка и состояние ошибки.
 
 use gpui::{
-    actions, div, prelude::FluentBuilder, px, size, App, AppContext, Context, Entity,
-    Focusable, InteractiveElement, IntoElement, KeyBinding, ParentElement, Render,
-    SharedString, StatefulInteractiveElement, Styled, Window, WindowOptions,
+    actions, div, prelude::FluentBuilder, px, size, App, AppContext, Context, Entity, Focusable,
+    InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, SharedString,
+    StatefulInteractiveElement, Styled, Window, WindowOptions,
 };
 use gpui_component::{
     collapsible::Collapsible,
@@ -282,6 +282,10 @@ struct Chrome {
     current: Entity<Current>,
     over: Entity<OverMode>,
     overlay: Entity<Overlay>,
+    /// Раскрыт ли поиск в полосе заголовка. Своё поле у самой полосы: кто
+    /// ищет, тот и помнит — разделу под полосой это состояние не нужно.
+    finding: bool,
+    find: Entity<InputState>,
 }
 
 impl Render for Chrome {
@@ -298,6 +302,9 @@ impl Render for Chrome {
         let goto = self.current.clone();
         let toggle_over = self.over.clone();
         let toggle_overlay = self.overlay.clone();
+        let finding = self.finding;
+        let find_state = self.find.clone();
+        let me = cx.entity();
 
         TitleBar::new()
             // Кнопки окна у набора прижаты к краю; отводим им то же поле,
@@ -434,6 +441,28 @@ impl Render for Chrome {
                         "Тёмная половина"
                     })
                     .on_click(|_, _, cx| toggle_half(cx)),
+                )
+                // Поиск живёт в самой полосе заголовка, а не отдельной
+                // строкой под ней: строка отняла бы высоту у раздела ради
+                // того, чем пользуются урывками. Пока не нужен — он один
+                // значок; нажали — строка раскрывается вправо от него.
+                // Значок при этом тот же самый: орган свёрнут в него и из
+                // него же растёт (`Find::tucked`).
+                .child(
+                    okta_ui::Find::new(&self.find).tucked(finding, move |window, cx| {
+                        let next = !finding;
+                        me.update(cx, |c, cx| {
+                            c.finding = next;
+                            cx.notify();
+                        });
+                        // Раскрыли — печатать можно сразу. Без этого человек
+                        // жмёт лупу и попадает в поле, которое его не
+                        // слышит.
+                        if next {
+                            let handle = find_state.read(cx).focus_handle(cx);
+                            window.focus(&handle, cx);
+                        }
+                    }),
                 ),
         )
     }
@@ -1542,10 +1571,14 @@ fn main() {
                     }),
                 });
                 let overlay = cx.new(|_| Overlay(true));
-                let chrome = cx.new(|_| Chrome {
+                let chrome = cx.new(|cx| Chrome {
                     current: current.clone(),
                     over: over.clone(),
                     overlay,
+                    finding: false,
+                    find: cx.new(|cx| {
+                        InputState::new(window, cx).placeholder("Поиск по разделу")
+                    }),
                 });
 
                 let gallery = cx.new(|cx| Gallery {
