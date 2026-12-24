@@ -28,20 +28,69 @@
 //! значат «прочие действия над предметом» (`Menu` по умолчанию, ⋮ панели), и
 //! занимать их вторым смыслом нельзя.
 //!
+//! **Открытая вкладка поднята над полосой листом.** Она залита `tab.active`
+//! — он светлее и заголовка, и середины окна — на всю высоту заголовка: над
+//! ней фона нет вовсе. Цвет середины ей давали 24.12.2026, чтобы лист
+//! смыкался с тем, что под полосой, и отвергли вместе с перевёрнутой фигурой:
+//! вкладка переставала быть видна как поднятая. Края срезаны по обоим бокам, ВЕРХОМ НАРУЖУ:
+//! трапецией, как вкладки рисовали в старых списках. Один срез давал фигуре
+//! направление, которого у раздела нет. Перевёрнутую — низом наружу, как в
+//! нынешних обозревателях — смотрели 24.12.2026 и отвергли: в нашей полосе
+//! она читалась хуже. Стоят вкладки вплотную — их верхние края сходятся, и
+//! полоса читается списком, а не набором отдельных плашек.
+//!
+//! Обводки у клина нет. Рамку GPUI умеет рисовать только по прямоугольнику
+//! (`Quad::border_widths`), а наклонный край ею не выразить вовсе — клин
+//! рисуется путём (`PathBuilder` и `Window::paint_path`), и это единственное
+//! место в ящике, где фигура не прямоугольник.
+//!
+//! **Полосу рисуем сами, а не берём у набора.** У вкладок набора тень есть и
+//! у выбранной (`shadow_xs`), и у самой полосы (`raised_shadow`), а погасить
+//! её нечем. Теней ящик не держит: в GPUI тень — отдельный примитив со своим
+//! размытием, и по RDP на терминальном сервере без карты она дорога ни за
+//! что. Своя полоса — это ещё и наш вид, а не чужой.
+//!
 //! Номер, который орган отдаёт наружу, — это место вкладки в том порядке, в
 //! каком их дали. Он не зависит от того, где вкладка нарисована сейчас, и
 //! потому зовущему не надо пересчитывать ничего при переходах.
 
 use gpui::{
-    prelude::FluentBuilder, px, App, ElementId, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, RenderOnce, SharedString, Styled, Window,
+    canvas, div, point, prelude::FluentBuilder, px, App, ElementId, InteractiveElement,
+    IntoElement, MouseButton, ParentElement, PathBuilder, RenderOnce, SharedString,
+    StatefulInteractiveElement, Styled, Window,
 };
-use gpui_component::{h_flex, tab::TabBar};
+use gpui_component::{h_flex, ActiveTheme};
 use std::rc::Rc;
 
 /// `crate::Handler` сюда не годится — он под `&ClickEvent`, а вкладкам нужно
 /// отдать номер. Свой алиас, как у свича в `chip.rs`.
 type SelectHandler = Rc<dyn Fn(&usize, &mut Window, &mut App)>;
+
+/// Ширина среза у каждого бока открытой вкладки.
+///
+/// Двенадцать точек при высоте полосы 44 — это около 15° к вертикали. Сперва
+/// стояло 25 (тридцать градусов) и только слева: фигура читалась стрелкой, а
+/// не вкладкой. Срез с обеих сторон и вдвое короче даёт трапецию — ту самую,
+/// какой вкладки рисовали в старых списках.
+const SLANT: f32 = 12.;
+
+/// Скругление нижних углов трапеции. Острый угол на срезе выглядит
+/// обломанным; на семи точках он читается намеренным, а не сбитым.
+const RADIUS: f32 = 7.;
+
+/// На сколько трапеция открытой вкладки вылезает за свою коробку.
+///
+/// Она забирает место у соседей ФИГУРОЙ, а раскладка при этом не меняется
+/// вовсе: подписи всех вкладок стоят там же, где стояли. Двигать их значило
+/// бы гонять текст по полосе при каждом щелчке — а просили выделение, а не
+/// перестановку.
+///
+/// У крайней вкладки в край блока фигура не лезет: там соседа нет, и забирать
+/// не у кого.
+///
+/// Соседям это ничего не ломает: неактивная вкладка фигуры не рисует вовсе,
+/// у неё только слово, и подойти к краю оно может ближе.
+const BREATH: f32 = 7.;
 
 struct Item {
     label: SharedString,
@@ -50,6 +99,46 @@ struct Item {
     note: Option<SharedString>,
     /// Под бутербродом ли вкладка. Ставит зовущий: см. докстроку модуля.
     hidden: bool,
+}
+
+
+/// Трапеция вкладки: верх шире низа, нижние углы скруглены.
+///
+/// Одна фигура на двоих — и на открытую вкладку, и на подложку всего блока:
+/// иначе край блока был бы отвесным там, где вкладка срезана, и блок перестал
+/// бы читаться как лоток под эти самые вкладки.
+///
+/// Скругление идёт квадратичной кривой, где опорная точка — сам угол: так
+/// кривая касается обеих сторон, и стык не виден.
+fn trapezoid(bounds: gpui::Bounds<gpui::Pixels>, slant: f32, radius: f32) -> Option<gpui::Path<gpui::Pixels>> {
+    let (x, y) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
+    let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+    if w <= slant * 2. + radius * 2. {
+        return None;
+    }
+    // Единичный вектор вдоль бокового среза, снизу вверх.
+    let len = (slant * slant + h * h).sqrt();
+    let (ux, uy) = (slant / len, -h / len);
+
+    let bl = (x + slant, y + h);
+    let br = (x + w - slant, y + h);
+
+    let mut path = PathBuilder::fill();
+    path.move_to(point(px(x), px(y)));
+    path.line_to(point(px(x + w), px(y)));
+    // Правый срез: не доходя до угла, уходим кривой на нижнюю сторону.
+    path.line_to(point(px(br.0 + ux * radius), px(br.1 + uy * radius)));
+    path.curve_to(
+        point(px(br.0 - radius), px(br.1)),
+        point(px(br.0), px(br.1)),
+    );
+    path.line_to(point(px(bl.0 + radius), px(bl.1)));
+    path.curve_to(
+        point(px(bl.0 - ux * radius), px(bl.1 + uy * radius)),
+        point(px(bl.0), px(bl.1)),
+    );
+    path.close();
+    path.build().ok()
 }
 
 #[derive(IntoElement)]
@@ -146,20 +235,19 @@ impl Tabs {
 }
 
 impl RenderOnce for Tabs {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let strip = self.strip();
         let under_more = self.under_more();
-        // Место текущей вкладки СРЕДИ НАРИСОВАННЫХ — не то же, что её место в
-        // исходном порядке: полоса показывает не всех. Считается оно здесь
-        // один раз и из `strip`, а не вторым перебором.
-        let selected = strip.iter().position(|i| *i == self.current).unwrap_or(0);
-        let labels: Vec<SharedString> = strip.iter().map(|i| self.items[*i].label.clone()).collect();
+        let t = cx.theme();
         let on_select = self.on_select;
         let more_id = ElementId::from((self.id.clone(), "more"));
 
         h_flex()
-            .items_center()
-            .gap(px(4.))
+            // Полоса во всю высоту заголовка, и вкладки тянутся по ней: клин
+            // открытой обязан дойти до самого верха, иначе над ним останется
+            // полоска фона и лист перестанет читаться поднявшимся.
+            .h_full()
+            .items_stretch()
             // Нажатие не уходит выше: полоса заголовка окна ставит «тащить
             // окно» на нажатие в любом своём месте и трогается с первым же
             // движением мыши. Без этого вкладку нажать нельзя — дрогнувшая
@@ -184,21 +272,101 @@ impl RenderOnce for Tabs {
                         }
                     });
                 }
-                this.child(menu)
+                this.child(div().flex().items_center().child(menu))
             })
-            .child({
-                let strip_for_click = strip.clone();
+            .child(
+                // Блок вкладок виден на полосе: у него своя подложка
+                // (`tab_bar`, на тон темнее заголовка). Без неё неактивные
+                // вкладки сливались с фоном, и список переставал читаться
+                // списком — оставались слова, висящие в полосе.
+                h_flex()
+                    .h_full()
+                    .items_stretch()
+                    .relative()
+                    // Подложка блока — та же трапеция, только во всю его
+                    // ширину: ровный край рядом со срезанными вкладками
+                    // читался бы чужой плашкой под ними.
+                    .child({
+                        let ground = t.tab_bar;
+                        canvas(
+                            |_, _, _| (),
+                            move |bounds, _, window, _| {
+                                if let Some(path) = trapezoid(bounds, SLANT, RADIUS) {
+                                    window.paint_path(path, ground);
+                                }
+                            },
+                        )
+                        .absolute()
+                        .inset_0()
+                    })
+                    .children(
+                    strip.iter().enumerate().map(|(place, at)| {
+                let at = *at;
+                let label = self.items[at].label.clone();
                 let handler = on_select.clone();
-                TabBar::new(self.id)
-                    .segmented()
-                    .selected_index(selected)
-                    .children(labels.into_iter().map(|l| gpui_component::tab::Tab::new().label(l)))
-                    .on_click(move |i: &usize, window, cx| {
-                        if let (Some(handler), Some(at)) = (&handler, strip_for_click.get(*i)) {
-                            handler(at, window, cx);
+                let current = at == self.current;
+                // Воздух открытая забирает ФИГУРОЙ, а не раскладкой: её
+                // трапеция вылезает за свою коробку на `BREATH` в ту сторону,
+                // где есть сосед. Подписи при этом не трогаются вовсе —
+                // гуляющий по полосе текст и был бы тем дёрганьем, от
+                // которого мы уходим.
+                let has_left = place > 0;
+                let has_right = place + 1 < strip.len();
+                let grow_left = if has_left { BREATH } else { 0. };
+                let grow_right = if has_right { BREATH } else { 0. };
+                // Крайней вкладке забирать не у кого, и с краю блока фигура
+                // не растёт. Чтобы слово всё равно стояло посередине своей
+                // трапеции, недостающий воздух ей дают полем — и дают
+                // ВСЕГДА, не только открытой: иначе ширина блока менялась бы
+                // при переходе на крайнюю.
+                let pad_left = SLANT + 1. + if has_left { 0. } else { BREATH };
+                let pad_right = SLANT + 1. + if has_right { 0. } else { BREATH };
+                // Открытая вкладка светлее всей полосы (`tab.active`): так
+                // виден лист, поднятый над остальными.
+                let fill = t.tab_active;
+                div()
+                    .id(("tab", place))
+                    .relative()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    // Поля по бокам больше среза: иначе буквы налезали бы на
+                    // наклонные края. Больше ровно настолько, чтобы вкладки
+                    // стояли плотно — разнесённые читаются как отдельные
+                    // кнопки, а не как список.
+                    .pl(px(pad_left))
+                    .pr(px(pad_right))
+                    .text_sm()
+                    .cursor_pointer()
+                    .tab_index(0)
+                    .when(!current, |this| this.text_color(t.tab_foreground))
+                    .when(current, |this| this.text_color(t.tab_active_foreground))
+                    .when(current, |this| {
+                        this.child(
+                            canvas(
+                                |_, _, _| (),
+                                move |bounds, _, window, _| {
+                                    if let Some(path) = trapezoid(bounds, SLANT, RADIUS) {
+                                        window.paint_path(path, fill);
+                                    }
+                                },
+                            )
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left(px(-grow_left))
+                            .right(px(-grow_right)),
+                        )
+                    })
+                    .child(label)
+                    .on_click(move |_, window, cx| {
+                        if let Some(handler) = &handler {
+                            handler(&at, window, cx);
                         }
                     })
-            })
+                    }),
+                ),
+            )
     }
 }
 
