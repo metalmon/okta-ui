@@ -274,7 +274,12 @@ impl Render for Head {
                     .font_weight(theme::weight::HEADING)
                     .child(self.current.read(cx).now.title()),
             )
-            .child(IconButton::bare("refresh", "icons/refresh-cw.svg"))
+            // Образец не держит мёртвых кнопок: у неё есть и имя, и дело.
+            .child(
+                IconButton::bare("refresh", "icons/refresh-cw.svg")
+                    .tooltip("Перечитать")
+                    .on_click(|_, _, cx| cx.refresh_windows()),
+            )
     }
 }
 
@@ -1136,6 +1141,12 @@ impl Work {
                             }))
                             .child(
                                 okta_ui::Leaf::new("c-1", "Бухгалтерия")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open.update(cx, |o, cx| {
+                                            o.0 = true;
+                                            cx.notify();
+                                        });
+                                    }))
                                     .note("1С:Предприятие · УНФ")
                                     .mark(Mark::Ok)
                                     .switch(live[0])
@@ -1147,6 +1158,12 @@ impl Work {
                             )
                             .child(
                                 okta_ui::Leaf::new("c-2", "Склад")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open.update(cx, |o, cx| {
+                                            o.0 = true;
+                                            cx.notify();
+                                        });
+                                    }))
                                     .note("1С:Предприятие · УТ")
                                     .mark(Mark::Warn)
                                     .switch(live[1])
@@ -1166,6 +1183,12 @@ impl Work {
                             }))
                             .child(
                                 okta_ui::Leaf::new("c-3", "Ноутбук Петрова")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open.update(cx, |o, cx| {
+                                            o.0 = true;
+                                            cx.notify();
+                                        });
+                                    }))
                                     .note("агентский клиент")
                                     .mark(Mark::Off)
                                     .switch(live[2])
@@ -1189,17 +1212,35 @@ impl Work {
                             }))
                             .child(
                                 okta_ui::Leaf::new("l1", "Договоры")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open.update(cx, |o, cx| {
+                                            o.0 = true;
+                                            cx.notify();
+                                        });
+                                    }))
                                     .note(r"\\fs01\otk\dogovory")
                                     .value("4 812")
                                     .current(true),
                             )
                             .child(
                                 okta_ui::Leaf::new("l2", "Акты")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open.update(cx, |o, cx| {
+                                            o.0 = true;
+                                            cx.notify();
+                                        });
+                                    }))
                                     .note(r"\\fs01\otk\akty")
                                     .value("2 140"),
                             )
                             .child(
                                 okta_ui::Leaf::new("l3", "Чертежи")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open.update(cx, |o, cx| {
+                                            o.0 = true;
+                                            cx.notify();
+                                        });
+                                    }))
                                     .note(r"D:\ОТК\Чертежи")
                                     .value("5 456"),
                             ),

@@ -234,6 +234,20 @@ impl ParentElement for Chrome {
 
 impl RenderOnce for Chrome {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // Подсказка крестика без действия лжёт о том, что он делает:
+        // «Скрыть в трей» на кнопке, которая зовёт `remove_window`.
+        debug_assert!(
+            self.close_tip.is_none() || self.on_close.is_some(),
+            "задана подпись крестика, но не задано его действие: подсказка обещает одно, а крестик сделает другое"
+        );
+        // У полосы НАБОРА своё действие крестика работает только на Linux
+        // (её `on_close_window` сам это объявляет), а на Windows и macOS
+        // кнопку держит система. Молча потерянная просьба хуже отказа — тем
+        // же доводом, что у погашенного разворота строкой ниже.
+        debug_assert!(
+            !self.standard || self.on_close.is_none(),
+            "полоса набора не умеет чужого действия крестика нигде, кроме Linux: либо своя полоса (`standard(false)`), либо крестик системы"
+        );
         if self.standard {
             debug_assert!(
                 self.maximize && self.minimize,

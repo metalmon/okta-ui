@@ -236,6 +236,13 @@ impl Tabs {
 
 impl RenderOnce for Tabs {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        // **Орган берут целиком** — см. тот же довод у `Leaf` в `tree.rs`:
+        // поле задано, обработчика нет, и орган молча рисует то, что человек
+        // примет за работающее. В выпускной сборке проверки нет.
+        debug_assert!(
+            self.on_select.is_some(),
+            "у вкладок нет on_select: полоса нарисуется и не переключит ничего, а в режиме «поверх» это единственная навигация окна"
+        );
         let strip = self.strip();
         let under_more = self.under_more();
         let t = cx.theme();
@@ -258,10 +265,10 @@ impl RenderOnce for Tabs {
             .when(!under_more.is_empty(), |this| {
                 let mut menu = crate::Menu::new(more_id.clone())
                     .width(px(220.))
-                    .trigger(crate::IconButton::bare(
-                        (more_id, "glyph"),
-                        "icons/menu.svg",
-                    ));
+                    .trigger(
+                        crate::IconButton::bare((more_id, "glyph"), "icons/menu.svg")
+                            .tooltip("Ещё вкладки"),
+                    );
                 for at in under_more {
                     let label = self.items[at].label.clone();
                     let note = self.items[at].note.clone().unwrap_or_default();

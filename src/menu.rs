@@ -79,7 +79,8 @@ impl Menu<crate::IconButton> {
     pub fn new(id: impl Into<ElementId>) -> Self {
         let id = id.into();
         let trigger =
-            crate::IconButton::bare((id.clone(), "dots"), "icons/ellipsis-vertical.svg");
+            crate::IconButton::bare((id.clone(), "dots"), "icons/ellipsis-vertical.svg")
+                .tooltip("Ещё");
         Self {
             id,
             items: Rc::new(Vec::new()),
@@ -216,6 +217,14 @@ where
     T: gpui_component::Selectable + IntoElement + 'static,
 {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        // **Нет пунктов — нет и органа.** Докстрока модуля обещала это с
+        // рождения, а отрисовка не проверяла: меню, собранное в цикле по
+        // пустому перечню, давало кнопку со значком и пустую всплывашку.
+        // Единственным, кто фильтровал, был `Panel::menu` — то есть один
+        // потребитель из пяти.
+        if self.items.is_empty() {
+            return gpui::Empty.into_any_element();
+        }
         let items = self.items.clone();
         let width = self.width.unwrap_or(px(214.));
         let trigger = self.trigger;
@@ -421,5 +430,6 @@ where
                     }),
                     ))
             })
+            .into_any_element()
     }
 }

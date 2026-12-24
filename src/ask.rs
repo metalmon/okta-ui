@@ -464,6 +464,13 @@ fn column(side: &Side, cx: &App) -> impl IntoElement {
 
 impl RenderOnce for Ask {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        // **Орган берут целиком** — см. тот же довод у `Leaf` в `tree.rs`:
+        // поле задано, обработчика нет, и орган молча рисует то, что человек
+        // примет за работающее. В выпускной сборке проверки нет.
+        debug_assert!(
+            self.on_allow.is_some() && self.on_deny.is_some(),
+            "у вопроса нет on_allow или on_deny: обе кнопки нарисуются живыми, и «Разрешить» ничего не разрешит"
+        );
         let t = cx.theme();
         let queue_line = self.queue_line();
         let mut sides = self.sides.iter();

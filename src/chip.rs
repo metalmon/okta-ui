@@ -226,6 +226,13 @@ impl Chip {
 
 impl RenderOnce for Chip {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        // **Орган берут целиком** — см. тот же довод у `Leaf` в `tree.rs`:
+        // поле задано, обработчика нет, и орган молча рисует то, что человек
+        // примет за работающее. В выпускной сборке проверки нет.
+        debug_assert!(
+            self.switch.is_none() || self.on_switch.is_some(),
+            "у чипа есть switch, но нет on_switch: полоз нарисуется и не переключится, а свич — решение человека"
+        );
         let t = cx.theme();
         let clickable = self.on_click.is_some();
         let shows_chevron = self.shows_chevron();
