@@ -98,7 +98,7 @@ struct Gallery {
     rail: Entity<Rail>,
     work: Entity<Work>,
     head: Entity<Head>,
-    chrome: Entity<Chrome>,
+    chrome: Entity<Bar>,
     panel: Entity<Side>,
     /// Открыта ли панель. Отдельной сущностью от [`Current`] нарочно: раскладку
     /// меняет только она, и смена экрана не должна перерисовывать строй.
@@ -278,7 +278,7 @@ impl Render for Head {
     }
 }
 
-struct Chrome {
+struct Bar {
     current: Entity<Current>,
     over: Entity<OverMode>,
     overlay: Entity<Overlay>,
@@ -288,7 +288,7 @@ struct Chrome {
     find: Entity<InputState>,
 }
 
-impl Render for Chrome {
+impl Render for Bar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (can_back, can_forward) = {
             let c = self.current.read(cx);
@@ -306,10 +306,13 @@ impl Render for Chrome {
         let find_state = self.find.clone();
         let me = cx.entity();
 
-        TitleBar::new()
-            // Кнопки окна у набора прижаты к краю; отводим им то же поле,
-            // что и знакам слева, с поправкой на их коробку.
-            .pr(theme::space::EDGE_WINDOW_CONTROLS)
+        // Полоса заголовка — орган ящика, а не набора: у набора кнопки
+        // окна спрашивают платформу (`Window::window_controls`), и на
+        // Windows разворот рисуется всегда, выключателя наружу нет.
+        // Здесь он снят выбором — окно витрины выверено по ширине, и
+        // растянутое на широкий экран оно рвёт строку.
+        okta_ui::Chrome::new("window-chrome")
+            .maximize(false)
             .child(
             h_flex()
                 .gap(px(2.))
@@ -1571,7 +1574,7 @@ fn main() {
                     }),
                 });
                 let overlay = cx.new(|_| Overlay(true));
-                let chrome = cx.new(|cx| Chrome {
+                let chrome = cx.new(|cx| Bar {
                     current: current.clone(),
                     over: over.clone(),
                     overlay,

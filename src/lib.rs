@@ -86,6 +86,7 @@ pub type Handler = std::rc::Rc<dyn Fn(&gpui::ClickEvent, &mut gpui::Window, &mut
 pub mod ask;
 mod block;
 mod card;
+mod chrome;
 mod code;
 pub mod dialog;
 mod find;
@@ -115,6 +116,7 @@ pub use gpui_component::ThemeMode;
 pub use ask::{Ask, Computer, Side, Toward};
 pub use block::Block;
 pub use card::Card;
+pub use chrome::Chrome;
 pub use code::Code;
 pub use dialog::Dialog;
 pub use find::Find;
