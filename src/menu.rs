@@ -403,7 +403,7 @@ where
                                             this.child(
                                                 div()
                                                     .text_size(crate::theme::size::LABEL)
-                                                    .text_color(t.muted_foreground)
+                                                    .text_color(crate::theme::caption(cx))
                                                     .child(note),
                                             )
                                         }),

@@ -53,7 +53,7 @@ impl gpui_component::Selectable for Sel {
 impl RenderOnce for Sel {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
-        let dim: Hsla = t.muted_foreground;
+        let dim: Hsla = crate::theme::caption(cx);
 
         h_flex()
             .h(crate::theme::height::CONTROL)

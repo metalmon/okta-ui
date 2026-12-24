@@ -528,9 +528,14 @@ struct Side {
     making: Entity<PanelNew>,
     name: Entity<PanelName>,
     name_field: Entity<InputState>,
-    /// Поля формы заведения.
+    /// Поля формы заведения — по одному на каждый род поля.
     new_host: Entity<InputState>,
+    new_path: Entity<InputState>,
+    new_secret: Entity<InputState>,
     new_port: Entity<InputState>,
+    new_profile: Entity<SelectState<Vec<gpui::SharedString>>>,
+    /// Какая доля переключателя рода выбрана в форме заведения.
+    new_rod: usize,
 }
 
 impl Render for Side {
@@ -543,7 +548,18 @@ impl Render for Side {
         if self.making.read(cx).0 {
             let cancel = self.making.clone();
             let create = self.making.clone();
+            let shut_new = self.making.clone();
+            let rod = self.new_rod;
             return okta_ui::Panel::new("Новый сервер")
+                // Крестик есть у ВСЯКОЙ панели (решение владельца 25.12):
+                // он убирает панель с глаз, а «Отмена» отказывается от
+                // набранного. Разные дела, и одно другим не заменяется.
+                .on_close(move |_, _, cx| {
+                    shut_new.update(cx, |m, cx| {
+                        m.0 = false;
+                        cx.notify();
+                    });
+                })
                 .second(Button::new("cancel-new", "Отмена").foot().on_click(
                     move |_, _, cx| {
                         cancel.update(cx, |m, cx| {
@@ -560,10 +576,43 @@ impl Render for Side {
                         });
                     },
                 ))
+                // Все роды поля формы стоят здесь разом — иначе зовущий не
+                // узнает, что они есть, и соберёт своё (так и вышло у окна
+                // 1c-connect).
                 .child(
                     v_flex()
                         .gap_4()
                         .child(okta_ui::Field::new("Адрес", &self.new_host).mono(true))
+                        .child(
+                            okta_ui::Field::new("Папка проекта", &self.new_path)
+                                .mono(true)
+                                // Выбор папки — готовый жест ящика: он сам
+                                // откроет окно выбора и впишет путь сюда же.
+                                .pick(okta_ui::Pick::Folder),
+                        )
+                        .child(okta_ui::Field::new("Пароль", &self.new_secret).secret(true))
+                        .child(okta_ui::Field::holding(
+                            "Как подключаются",
+                            div().flex().child(
+                                TabBar::new("new-rod")
+                                    .segmented()
+                                    .selected_index(rod)
+                                    .on_click(cx.listener(|this, i: &usize, _, cx| {
+                                        this.new_rod = *i;
+                                        cx.notify();
+                                    }))
+                                    .child("Принимаю")
+                                    .child("Подключаюсь"),
+                            ),
+                        ))
+                        // Список берётся у набора: `okta_ui::Sel` — это ВИД
+                        // коробки выбора, а не работающий выбор, и заменить
+                        // им `Select` нельзя. Разрыв назван разбором 25.12 и
+                        // ждёт своей задачи.
+                        .child(okta_ui::Field::holding(
+                            "Профиль",
+                            Select::new(&self.new_profile),
+                        ))
                         .child(okta_ui::Field::new("Порт", &self.new_port).mono(true)),
                 )
                 .into_any_element();
@@ -650,7 +699,7 @@ fn label(text: &str, cx: &App) -> impl IntoElement {
         .pt_4()
         .pb_1()
         .text_size(theme::size::LABEL)
-        .text_color(cx.theme().muted_foreground)
+        .text_color(theme::caption(cx))
         .child(text.to_string())
 }
 
@@ -675,7 +724,7 @@ fn field(state: &Entity<InputState>, mono: bool, window: &Window, cx: &App) -> i
 fn label_plain(text: &str, cx: &App) -> impl IntoElement {
     div()
         .text_size(theme::size::LABEL)
-        .text_color(cx.theme().muted_foreground)
+        .text_color(theme::caption(cx))
         .child(text.to_string())
 }
 
@@ -689,7 +738,7 @@ fn state_mark(mark: Mark, word: &str, cx: &App) -> impl IntoElement {
         Mark::Warn => cx.theme().warning,
         Mark::Bad => cx.theme().danger,
         Mark::Busy => cx.theme().info,
-        _ => cx.theme().muted_foreground,
+        _ => theme::caption(cx),
     };
     h_flex()
         .gap(px(11.))
@@ -896,7 +945,7 @@ fn progress(cx: &App) -> impl IntoElement {
                             this.text_color(t.foreground)
                                 .font_weight(theme::weight::NAME)
                         } else {
-                            this.text_color(t.muted_foreground)
+                            this.text_color(theme::caption(cx))
                         }
                     })
                     .child(n.to_string()),
@@ -910,13 +959,13 @@ fn progress(cx: &App) -> impl IntoElement {
                         div()
                             .text_size(theme::size::TITLE)
                             .font_weight(theme::weight::NAME)
-                            .when(done, |this| this.text_color(t.muted_foreground))
+                            .when(done, |this| this.text_color(theme::caption(cx)))
                             .child(title.to_string()),
                     )
                     .child(
                         div()
                             .text_size(theme::size::NOTE)
-                            .text_color(t.muted_foreground)
+                            .text_color(theme::caption(cx))
                             .child(note.to_string()),
                     ),
             ),
@@ -952,7 +1001,7 @@ fn progress(cx: &App) -> impl IntoElement {
                     .flex_shrink_0()
                     .font_family("JetBrains Mono")
                     .text_size(theme::size::NOTE)
-                    .text_color(t.muted_foreground)
+                    .text_color(theme::caption(cx))
                     .child(count.to_string()),
             )
     };
@@ -969,7 +1018,7 @@ fn progress(cx: &App) -> impl IntoElement {
                 div()
                     .w(px(62.))
                     .flex_shrink_0()
-                    .text_color(t.muted_foreground)
+                    .text_color(theme::caption(cx))
                     .child(time.to_string()),
             )
             .child(
@@ -1006,7 +1055,7 @@ fn progress(cx: &App) -> impl IntoElement {
                     .flex_1()
                     .min_w_0()
                     .text_size(theme::size::NOTE)
-                    .when(!loud, |this| this.text_color(t.muted_foreground))
+                    .when(!loud, |this| this.text_color(theme::caption(cx)))
                     .child(text.to_string()),
             )
     };
@@ -1030,7 +1079,7 @@ fn progress(cx: &App) -> impl IntoElement {
         .child(label("Журнал: время, отметка, строка", cx))
         .child(
             v_flex()
-                .child(log_line("16:51:01", "·", "паспорт машины снят", t.muted_foreground))
+                .child(log_line("16:51:01", "·", "паспорт машины снят", theme::caption(cx)))
                 .child(log_line("16:51:04", "+", "образы загружены", t.success))
                 .child(log_line("16:51:09", "!", "комплект не выбран", t.danger)),
         )
@@ -1070,9 +1119,7 @@ impl Work {
                 // словом через зазор, — которой закон окна не знает.
                 okta_ui::Field::new("Путь рабочего места", &self.cred)
                     .mono(true)
-                    .action(
-                        IconButton::bare("pick", "icons/folder.svg").tooltip("Выбрать папку"),
-                    ),
+                    .pick(okta_ui::Pick::File),
             ))
             .child(div().pt_4().child(
                 okta_ui::Field::new("Путь на машине", &self.mount).mono(true),
@@ -1142,7 +1189,7 @@ impl Work {
                             .tab_index(0)
                             .border_t_1()
                             .border_color(t.border.opacity(0.6))
-                            .text_color(t.muted_foreground)
+                            .text_color(theme::caption(cx))
                             .hover(|s| s.text_color(t.foreground))
                             .focus(|s| s.text_color(t.foreground))
                             .child(
@@ -1367,7 +1414,7 @@ impl Work {
             .child(
                 div()
                     .text_size(theme::size::KV)
-                    .text_color(cx.theme().muted_foreground)
+                    .text_color(theme::caption(cx))
                     .child(if open {
                         "Панель справа. Закрывается крестиком, стрелкой возврата или Esc."
                     } else {
@@ -1688,7 +1735,25 @@ fn main() {
                     new_host: cx.new(|cx| {
                         InputState::new(window, cx).placeholder("srv-02.example.test")
                     }),
+                    new_path: cx.new(|cx| {
+                        InputState::new(window, cx).placeholder(r"C:\proekty\novy")
+                    }),
+                    new_secret: cx.new(|cx| {
+                        InputState::new(window, cx).default_value("s3cret-password")
+                    }),
                     new_port: cx.new(|cx| InputState::new(window, cx).placeholder("8443")),
+                    new_profile: cx.new(|cx| {
+                        SelectState::new(
+                            vec![
+                                gpui::SharedString::from("Разработчик"),
+                                gpui::SharedString::from("Бизнес-пользователь"),
+                            ],
+                            Some(IndexPath::new(0)),
+                            window,
+                            cx,
+                        )
+                    }),
+                    new_rod: 0,
                 });
                 let over = cx.new(|_| OverMode(false));
                 let work = cx.new(|cx| Work {

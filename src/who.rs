@@ -118,7 +118,7 @@ impl RenderOnce for Who {
                     Icon::empty()
                         .path(path)
                         .size(px(17.))
-                        .text_color(t.muted_foreground),
+                        .text_color(crate::theme::caption(cx)),
                 )
             })
             .when(self.collapsed, |this| this.justify_center())
@@ -138,7 +138,7 @@ impl RenderOnce for Who {
                         this.child(
                             div()
                                 .text_size(crate::theme::size::LABEL)
-                                .text_color(t.muted_foreground)
+                                .text_color(crate::theme::caption(cx))
                                 .child(note),
                         )
                     }),
@@ -150,7 +150,7 @@ impl RenderOnce for Who {
                     Icon::empty()
                         .path("icons/chevron-right.svg")
                         .size(px(15.))
-                        .text_color(t.muted_foreground),
+                        .text_color(crate::theme::caption(cx)),
                 )
             })
             .when_some(self.on_click, |this, handler| {

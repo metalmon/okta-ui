@@ -168,7 +168,7 @@ impl RenderOnce for Rail {
                                     .pl(px(INSET))
                                     .py(px(5.))
                                     .text_size(crate::theme::size::LABEL)
-                                    .text_color(t.muted_foreground)
+                                    .text_color(crate::theme::caption(cx))
                                     .child(g.name)
                                     .into_any_element()
                             })
@@ -210,7 +210,7 @@ fn row(item: RailItem, collapsed: bool, cx: &App) -> impl IntoElement {
             Icon::empty()
                 .path(item.icon)
                 .size(px(17.))
-                .text_color(if active { t.foreground } else { t.muted_foreground }),
+                .text_color(if active { t.foreground } else { crate::theme::caption(cx) }),
         )
         .when(!collapsed, |this| {
             this.child(

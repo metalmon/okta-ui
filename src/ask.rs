@@ -405,7 +405,6 @@ fn arrow_icon(toward: Toward) -> &'static str {
 /// внутри значило бы сделать колонку без имени уже колонки с именем на
 /// одном и том же экране.
 fn column(side: &Side, cx: &App) -> impl IntoElement {
-    let t = cx.theme();
     let lines = side.lines();
     let last = lines.len().saturating_sub(1);
 
@@ -423,7 +422,7 @@ fn column(side: &Side, cx: &App) -> impl IntoElement {
                 div()
                     .text_size(crate::theme::size::LABEL)
                     .line_height(px(17.))
-                    .text_color(t.muted_foreground)
+                    .text_color(crate::theme::caption(cx))
                     .child(who),
             )
         })
@@ -434,7 +433,7 @@ fn column(side: &Side, cx: &App) -> impl IntoElement {
                     .font_family(crate::theme::MONO)
                     .text_size(crate::theme::size::KV)
                     .line_height(px(19.))
-                    .text_color(t.muted_foreground)
+                    .text_color(crate::theme::caption(cx))
                     .child(line)
             } else if i == last {
                 div()
@@ -471,7 +470,6 @@ impl RenderOnce for Ask {
             self.on_allow.is_some() && self.on_deny.is_some(),
             "у вопроса нет on_allow или on_deny: обе кнопки нарисуются живыми, и «Разрешить» ничего не разрешит"
         );
-        let t = cx.theme();
         let queue_line = self.queue_line();
         let mut sides = self.sides.iter();
         let left = sides.next();
@@ -534,7 +532,7 @@ impl RenderOnce for Ask {
                                 .text_size(crate::theme::size::NOTE)
                                 .line_height(px(17.))
                                 .text_center()
-                                .text_color(t.muted_foreground)
+                                .text_color(crate::theme::caption(cx))
                                 .child(line),
                         )
                     }),
@@ -566,7 +564,7 @@ impl RenderOnce for Ask {
                                     .self_stretch()
                                     .flex()
                                     .items_center()
-                                    .text_color(t.muted_foreground)
+                                    .text_color(crate::theme::caption(cx))
                                     .child(
                                         Icon::empty()
                                             .path(arrow_icon(toward))
@@ -595,7 +593,7 @@ impl RenderOnce for Ask {
                             div()
                                 .text_size(crate::theme::size::NOTE)
                                 .line_height(px(17.))
-                                .text_color(t.muted_foreground)
+                                .text_color(crate::theme::caption(cx))
                                 .child(text),
                         )
                     })

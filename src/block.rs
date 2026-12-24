@@ -64,7 +64,7 @@ impl RenderOnce for Block {
                     div()
                         .pb(px(7.))
                         .text_size(crate::theme::size::LABEL)
-                        .text_color(cx.theme().muted_foreground)
+                        .text_color(crate::theme::caption(cx))
                         .child(title),
                 )
             })

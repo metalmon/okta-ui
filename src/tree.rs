@@ -144,7 +144,7 @@ impl RenderOnce for Srv {
                                     div()
                                         .font_family(crate::theme::MONO)
                                         .text_size(crate::theme::size::NOTE)
-                                        .text_color(t.muted_foreground)
+                                        .text_color(crate::theme::caption(cx))
                                         .child(note),
                                 )
                             }),
@@ -298,7 +298,7 @@ impl RenderOnce for Leaf {
                             div()
                                 .font_family(crate::theme::MONO)
                                 .text_size(crate::theme::size::LABEL)
-                                .text_color(t.muted_foreground)
+                                .text_color(crate::theme::caption(cx))
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .child(note),
@@ -311,7 +311,7 @@ impl RenderOnce for Leaf {
                         .flex_shrink_0()
                         .font_family(crate::theme::MONO)
                         .text_size(crate::theme::size::NOTE)
-                        .text_color(t.muted_foreground)
+                        .text_color(crate::theme::caption(cx))
                         .child(value),
                 )
             })

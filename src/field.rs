@@ -10,6 +10,18 @@
 //! поля она съедает ширину у значения, а в окне 680 точек значению ширины и
 //! так мало.
 //!
+//! **У поля есть подложка в покое, и это не украшение.** Владелец увидел на
+//! витрине 25.12.2026, что подсказка в пустом поле неотличима от набранного
+//! значения. Первый мой заход был цветом — осветлить подсказку, — и он
+//! провалился дважды: сторож контраста ящика не пустил (порог читаемости
+//! оставляет между подсказкой и текстом почти ничего), а сторож палитры
+//! пинает за всякую правку закреплённых чисел. Цветом эта беда не решается
+//! вовсе.
+//!
+//! Решается устройством: у поля есть залитая коробка. Пустое поле читается
+//! пустой коробкой с подсказкой внутри, заполненное — коробкой со значением.
+//! Отличает их не оттенок знаков, а то, что коробка видна всегда.
+//!
 //! **Фокус говорит подчёркиванием, а не свечением рамки.** Рамка-свечение у
 //! набора в этом окне чужая: она загорается и тянет взгляд к себе. Подчёрк
 //! говорит «каретка здесь» и молчит в остальное время. Приём взят у витрины,
@@ -21,8 +33,8 @@
 //! словом рядом с полем через зазор, — и собирала её в образце.
 
 use gpui::{
-    div, prelude::FluentBuilder, Focusable, px, App, Entity, IntoElement, ParentElement, RenderOnce,
-    SharedString, Styled, Window,
+    div, prelude::FluentBuilder, px, App, Entity, Focusable, IntoElement, ParentElement,
+    PathPromptOptions, RenderOnce, SharedString, Styled, Window,
 };
 use gpui_component::{
     h_flex,
@@ -30,29 +42,147 @@ use gpui_component::{
     v_flex, ActiveTheme,
 };
 
+/// Что выбирают: папку или файл.
+///
+/// **Выбор здесь МЕСТНЫЙ** — окно выбора открывает сама система, и видит она
+/// только эту машину. Для пути на ДРУГОЙ машине (за ssh и тому подобным)
+/// нужен свой диалог: там списка файлов у системы нет, его надо спрашивать по
+/// связи и рисовать самим. Это отдельная работа, и когда она придёт, у `pick`
+/// появится второй источник. Ось названа здесь нарочно, чтобы следующий не
+/// счёл местный выбор единственно возможным и не прибил его намертво.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Pick {
+    /// Папка: путь проекта, каталог документов.
+    Folder,
+    /// Файл: ключ, файл учётных данных.
+    File,
+}
+
+impl Pick {
+    fn icon(self) -> &'static str {
+        match self {
+            Self::Folder => "icons/folder.svg",
+            Self::File => "icons/file.svg",
+        }
+    }
+
+    fn tip(self) -> &'static str {
+        match self {
+            Self::Folder => "Выбрать папку",
+            Self::File => "Выбрать файл",
+        }
+    }
+
+    fn options(self) -> PathPromptOptions {
+        PathPromptOptions {
+            files: self == Self::File,
+            directories: self == Self::Folder,
+            multiple: false,
+            prompt: None,
+        }
+    }
+}
+
 #[derive(IntoElement)]
 pub struct Field {
     label: SharedString,
-    state: Entity<InputState>,
+    state: Option<Entity<InputState>>,
     /// Моноширинным — путь, ключ, число. Проза — обычным начертанием.
     mono: bool,
     /// Слитная кнопка справа от поля: «выбрать папку», «скопировать».
     action: Option<crate::IconButton>,
+    /// Пароль: знаки скрыты, у поля свой глазок (его даёт набор).
+    secret: bool,
+    /// Поле держит не ввод, а другой орган — выбор из списка, переключатель
+    /// рода, показанный путь. Подпись над ним та же самая.
+    holding: Option<gpui::AnyElement>,
 }
 
 impl Field {
     pub fn new(label: impl Into<SharedString>, state: &Entity<InputState>) -> Self {
         Self {
             label: label.into(),
-            state: state.clone(),
+            state: Some(state.clone()),
             mono: false,
             action: None,
+            secret: false,
+            holding: None,
         }
+    }
+
+    /// Подпись над ЛЮБЫМ органом, а не только над вводом.
+    ///
+    /// Под подписью одинаково законно стоят выбор из списка, переключатель
+    /// рода и путь, который показывают, а не правят. Своего носителя у
+    /// подписи от этого не прибавляется: он один и тот же.
+    pub fn holding(label: impl Into<SharedString>, inner: impl IntoElement) -> Self {
+        Self {
+            label: label.into(),
+            state: None,
+            mono: false,
+            action: None,
+            secret: false,
+            holding: Some(inner.into_any_element()),
+        }
+    }
+
+    /// Пароль: знаки скрыты. Глазок «показать» даёт сам набор.
+    pub fn secret(mut self, secret: bool) -> Self {
+        self.secret = secret;
+        self
     }
 
     /// Моноширинное начертание: путь, ключ, порт. Для прозы не годится.
     pub fn mono(mut self, mono: bool) -> Self {
         self.mono = mono;
+        self
+    }
+
+    /// Выбрать путь окном выбора системы и вписать его СЮДА ЖЕ.
+    ///
+    /// Кнопку, подсказку, открытие окна и запись ответа держит орган: это
+    /// стандартный жест, и переписывать его каждому зовущему незачем — ровно
+    /// тем же доводом, которым заведено само поле. Отказ человека ничего не
+    /// меняет.
+    ///
+    /// Нужна своя проверка пути перед записью или своё действие вместо
+    /// выбора — берите [`Field::action`]: две двери, простая по умолчанию.
+    pub fn pick(mut self, kind: Pick) -> Self {
+        let state = self
+            .state
+            .clone()
+            .expect("`pick` ставится на поле ввода, а не на `Field::holding`");
+        // Имя кнопки — от ПОДПИСИ поля, а не постоянное: два поля с выбором
+        // в одном окне давали два одинаковых имени, и мышь доставалась не
+        // тому. Выделение текста в таком поле переставало работать вовсе —
+        // нашёл владелец 25.12.2026, пробуя выделить путь.
+        let id = gpui::ElementId::from(gpui::SharedString::from(format!(
+            "field-pick-{}",
+            self.label
+        )));
+        self.action = Some(
+            crate::IconButton::bare(id, kind.icon())
+                .tooltip(kind.tip())
+                .on_click(move |_, window, cx| {
+                    let state = state.clone();
+                    let answer = cx.prompt_for_paths(kind.options());
+                    window
+                        .spawn(cx, async move |cx| {
+                            let Ok(Ok(Some(paths))) = answer.await else {
+                                return;
+                            };
+                            let Some(path) = paths.into_iter().next() else {
+                                return;
+                            };
+                            let _ = cx.update(|window, cx| {
+                                state.update(cx, |s, cx| {
+                                    s.set_value(path.display().to_string(), window, cx);
+                                });
+                            });
+                        })
+                        .detach();
+                }),
+        );
         self
     }
 
@@ -69,7 +199,14 @@ impl Field {
 impl RenderOnce for Field {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
-        let focused = self.state.read(cx).focus_handle(cx).is_focused(window);
+        // Подчёркивание горит только у ПОЛЯ: у выбора из списка и у
+        // переключателя свой знак фокуса, и второй под ними читался бы
+        // подчёркнутой строкой.
+        let focused = self
+            .state
+            .as_ref()
+            .is_some_and(|s| s.read(cx).focus_handle(cx).is_focused(window));
+        let secret = self.secret;
 
         v_flex()
             .w_full()
@@ -77,30 +214,54 @@ impl RenderOnce for Field {
                 div()
                     .pb(px(4.))
                     .text_size(crate::theme::size::LABEL)
-                    .text_color(t.muted_foreground)
+                    .text_color(crate::theme::caption(cx))
                     .child(self.label),
             )
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    // Поле и его кнопка — одна коробка: подчёркивание идёт
-                    // под обоими, иначе кнопка выглядит отдельным предметом,
-                    // прилепленным сбоку.
-                    .border_b_2()
-                    .border_color(if focused {
-                        t.ring
-                    } else {
-                        gpui::transparent_white()
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .when(self.mono, |this| this.font_family(crate::theme::MONO))
-                            .child(Input::new(&self.state).appearance(false)),
-                    )
-                    .children(self.action),
-            )
+            .map(|this| match (self.holding, self.state) {
+                (Some(inner), _) => this.child(inner),
+                (None, Some(state)) => this.child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        // Коробка в покое: см. докстроку модуля — ею пустое
+                        // поле отличается от заполненного, а не оттенком.
+                        .bg(t.group_box)
+                        .rounded(t.radius)
+                        .px(px(10.))
+                        .h(crate::theme::height::CONTROL)
+                        // Поле и его кнопка — одна коробка: подчёркивание
+                        // идёт под обоими, иначе кнопка выглядит отдельным
+                        // предметом, прилепленным сбоку.
+                        .border_b_2()
+                        .border_color(if focused {
+                            t.ring
+                        } else {
+                            gpui::transparent_white()
+                        })
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                // **Значение красим в полную силу, явно.**
+                                // Поле набора своего цвета тексту не ставит
+                                // — берёт у родителя, — а подсказку красит
+                                // приглушённым само. Значит в приглушённом
+                                // окружении значение приходило тем же тоном,
+                                // что подсказка, и они сходились. Нашёл
+                                // владелец 25.12.2026, дважды.
+                                .text_color(t.foreground)
+                                .when(self.mono, |this| this.font_family(crate::theme::MONO))
+                                .child(
+                                    Input::new(&state).appearance(false).when(secret, |this| {
+                                        this.content_type(
+                                            gpui_component::input::InputContentType::Password,
+                                        )
+                                    }),
+                                ),
+                        )
+                        .children(self.action),
+                ),
+                (None, None) => this,
+            })
     }
 }

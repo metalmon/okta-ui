@@ -132,7 +132,7 @@ impl RenderOnce for Flow {
                                     div()
                                         .pt(px(2.))
                                         .text_size(crate::theme::size::NOTE)
-                                        .text_color(t.muted_foreground)
+                                        .text_color(crate::theme::caption(cx))
                                         .when(mono, |this| this.font_family(crate::theme::MONO))
                                         .child(note),
                                 )
@@ -144,7 +144,7 @@ impl RenderOnce for Flow {
                         this.child(
                             div()
                                 .flex_shrink_0()
-                                .text_color(t.muted_foreground)
+                                .text_color(crate::theme::caption(cx))
                                 .child(
                                     Icon::empty()
                                         .path("icons/chevron-right.svg")
@@ -162,7 +162,7 @@ impl RenderOnce for Flow {
                     .py(px(9.))
                     .items_start()
                     .text_size(crate::theme::size::NOTE)
-                    .text_color(t.muted_foreground)
+                    .text_color(crate::theme::caption(cx))
                     .child(
                         div()
                             .w(px(18.))
@@ -171,7 +171,7 @@ impl RenderOnce for Flow {
                             // Приглушённым, как в чертеже, а не цветом линии:
                             // стрелка показывает направление, и не видеть её
                             // значит не видеть, что звенья связаны.
-                            .text_color(t.muted_foreground)
+                            .text_color(crate::theme::caption(cx))
                             .text_center()
                             .child(mark),
                     )

@@ -112,7 +112,7 @@ impl RenderOnce for Row {
                         .when(self.wrap, |this| this.max_w(gpui::relative(0.55)))
                         .when(!self.prose, |this| this.font_family("JetBrains Mono"))
                         .text_size(crate::theme::size::NOTE)
-                        .text_color(t.muted_foreground)
+                        .text_color(crate::theme::caption(cx))
                         .child(value),
                 )
             })
@@ -203,7 +203,7 @@ impl RenderOnce for Key {
             .gap(px(8.))
             .items_baseline()
             .text_size(crate::theme::size::KV)
-            .text_color(cx.theme().muted_foreground)
+            .text_color(crate::theme::caption(cx))
             .child(self.what)
             .child(
                 div()

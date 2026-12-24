@@ -113,7 +113,7 @@ impl RenderOnce for Card {
                             div()
                                 .pt(px(4.))
                                 .text_size(crate::theme::size::NOTE)
-                                .text_color(t.muted_foreground)
+                                .text_color(crate::theme::caption(cx))
                                 .child(crumb),
                         )
                     })

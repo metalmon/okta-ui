@@ -16,6 +16,19 @@ const THEME_JSON: &str = include_str!("../theme/okta.json");
 /// Тёмная принимается тем же порогом, не на глаз.
 const FLOOR: f64 = 4.5;
 
+/// Порог ПОДСКАЗКИ в пустом поле — ниже общего, и это названо, а не
+/// умолчано.
+///
+/// Подсказка не содержимое: она исчезает при первом нажатии клавиши, по ней
+/// не работают и её не перечитывают. Держать её на пороге читаемости —
+/// требовать, чтобы она выглядела набранным значением; ровно это владелец и
+/// увидел 25.12.2026, дважды сказав, что подсказка от значения неотличима.
+///
+/// Общий порог при этом не ослаблен ни для чего другого: `muted.foreground`
+/// в ящике отдан ТОЛЬКО подсказке (её красит сам набор, перенаправить
+/// нечем), а второстепенный текст взял свою меру — `theme::caption`.
+const HINT_FLOOR: f64 = 3.0;
+
 /// Пары «надпись на сплошном блоке», обе половины: там, где подложка — сама
 /// роль состояния, а надпись — её `foreground`.
 const PAIRS: [(&str, &str); 6] = [
@@ -125,9 +138,14 @@ fn every_text_on_its_ground_clears_the_floor_in_both_halves() {
         let fg = role(colors, fg_name);
         let bg = role(colors, bg_name);
         let ratio = contrast(fg, bg);
-        if ratio < FLOOR {
+        let floor = if fg_name == "muted.foreground" {
+            HINT_FLOOR
+        } else {
+            FLOOR
+        };
+        if ratio < floor {
             failures.push(format!(
-                "{theme_name}: {fg_name} ({fg}) на {bg_name} ({bg}) — {ratio:.4}:1, порог {FLOOR}:1"
+                "{theme_name}: {fg_name} ({fg}) на {bg_name} ({bg}) — {ratio:.4}:1, порог {floor}:1"
             ));
         }
     };

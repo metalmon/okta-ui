@@ -118,7 +118,7 @@ pub use ask::{Ask, Computer, Side, Toward};
 pub use block::Block;
 pub use card::Card;
 pub use chrome::Chrome;
-pub use field::Field;
+pub use field::{Field, Pick};
 pub use code::Code;
 pub use dialog::Dialog;
 pub use find::Find;

@@ -177,7 +177,7 @@ impl RenderOnce for IconButton {
                     // чертеже: кнопка отзывается, но не загорается цветом.
                     .when(enabled, |this| this.hover(|s| s.bg(t.background)))
             })
-            .when(!bordered, |this| this.text_color(t.muted_foreground))
+            .when(!bordered, |this| this.text_color(crate::theme::caption(cx)))
             .when(!bordered && enabled, |this| this.hover(|s| s.bg(t.accent)))
             // Пока открыто то, что она открыла, кнопка остаётся нажатой:
             // иначе непонятно, чьё это меню.

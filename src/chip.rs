@@ -46,7 +46,7 @@ impl Mark {
             Mark::Warn => Some(t.warning),
             Mark::Bad => Some(t.danger),
             Mark::Busy => Some(t.info),
-            Mark::Off => Some(t.muted_foreground),
+            Mark::Off => Some(crate::theme::caption(cx)),
         }
     }
 
@@ -287,7 +287,7 @@ impl RenderOnce for Chip {
                             div()
                                 .text_size(crate::theme::size::NOTE)
                                 .line_height(px(17.))
-                                .text_color(t.muted_foreground)
+                                .text_color(crate::theme::caption(cx))
                                 .child(note),
                         )
                     }),
@@ -301,7 +301,7 @@ impl RenderOnce for Chip {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_color(t.muted_foreground)
+                        .text_color(crate::theme::caption(cx))
                         .child(
                             Icon::empty()
                                 .path("icons/chevron-right.svg")

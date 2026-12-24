@@ -131,7 +131,7 @@ impl RenderOnce for Button {
             // Выключенная читается как выключенная одним признаком — цветом
             // надписи: двигать её, прятать или рисовать серым пятном значило
             // бы менять раскладку от состояния.
-            .text_color(if enabled { fg } else { t.muted_foreground })
+            .text_color(if enabled { fg } else { crate::theme::caption(cx) })
             .text_size(crate::theme::size::ITEM)
             .when_some(border, |this, color| this.border_color(color))
             .when(enabled, |this| this.hover(|s| s.opacity(0.9)))

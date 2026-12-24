@@ -87,7 +87,12 @@ fn the_light_half_is_the_colours_the_code_used_to_poke() {
     assert_eq!(hex(&c.background), "#F5F2EE");
     assert_eq!(hex(&c.foreground), "#262120");
     assert_eq!(hex(&c.muted), "#F0EDE6");
-    assert_eq!(hex(&c.muted_foreground), "#655E56");
+    // Подсказка в пустом поле, а не второстепенный текст: с 25.12.2026
+    // `muted.foreground` отдан ЕЙ одной и осветлён, чтобы она не читалась
+    // набранным значением (владелец сказал это дважды, глядя на витрину).
+    // Второстепенный текст взял свою меру — `theme::caption`. Порог для
+    // подсказки тоже свой и назван в `contrast.rs`.
+    assert_eq!(hex(&c.muted_foreground), "#8A8278");
     assert_eq!(hex(&c.accent), "#EEEBE6");
     assert_eq!(hex(&c.border), "#E5DFD5");
     assert_eq!(hex(&c.sidebar), "#FEFDFB");
