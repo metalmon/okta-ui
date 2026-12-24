@@ -122,7 +122,7 @@ pub use flow::Flow;
 pub use button::{Button, Kind as ButtonKind};
 pub use chip::{Chip, Mark};
 pub use icon_button::IconButton;
-pub use menu::Menu;
+pub use menu::{Edge, Menu};
 pub use panel::{KeyAnswer, Panel};
 pub use rail::{Rail, RailItem};
 pub use sel::Sel;
