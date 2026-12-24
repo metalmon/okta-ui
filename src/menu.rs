@@ -175,11 +175,28 @@ where
                 Side::Down => gpui::Anchor::TopLeft,
                 Side::Up => gpui::Anchor::BottomLeft,
             })
+            // Поверхность рисуем СВОЮ. У набора она своя (`popover_style` и
+            // поля `p_3`), и меню от этого выглядит чужим: отступы вдвое
+            // шире наших, скругление и тень не из нашего файла темы. Своя
+            // поверхность — это и есть то, ради чего ящик существует: вид у
+            // всплывающего меню обязан быть тот же, что у панели и карточки.
+            .appearance(false)
             .trigger(trigger)
             .content(move |_, _, cx| {
                 let t = cx.theme();
                 let line = t.border;
-                v_flex().min_w(width).p(px(5.)).gap(px(1.)).children(
+                v_flex()
+                    .min_w(width)
+                    .bg(t.popover)
+                    .border_1()
+                    .border_color(t.border)
+                    // Скругление крупного органа — `lg` из файла темы (8),
+                    // как у карточки и панели: меню с ними одного роста.
+                    .rounded(t.radius_lg)
+                    .shadow_lg()
+                    .p(px(5.))
+                    .gap(px(1.))
+                    .children(
                     items.iter().enumerate().map(|(i, item)| match item {
                         Item::Line => div()
                             .my(px(4.))

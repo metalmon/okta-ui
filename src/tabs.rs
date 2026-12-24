@@ -9,26 +9,34 @@
 //! знает приложение. Орган получает список с пометкой «эта под бутерброд» и
 //! рисует; мерить и решать за приложение — не его дело.
 //!
-//! **Открытая спрятанная вкладка СТОИТ В ПОЛОСЕ** (решение владельца
-//! 24.12.2026). Пока она текущая, её видно рядом с важными и она подсвечена;
-//! ушли с неё — спряталась обратно. Довод: полоса отвечает на вопрос «где я и
-//! куда можно», и полоса, которая молчит о том, где человек сейчас, лжёт
-//! умолчанием. Цена названа и принята: ширина полосы меняется при входе и
-//! выходе.
+//! **Открытая спрятанная вкладка СТОИТ В ПОЛОСЕ, ПОСЛЕДНЕЙ** (решения
+//! владельца 24.12.2026). Пока она текущая, её видно за важными и она
+//! подсвечена; ушли с неё — спряталась обратно. Довод первый: полоса отвечает
+//! на вопрос «где я и куда можно», и полоса, которая молчит о том, где человек
+//! сейчас, лжёт умолчанием. Довод второй, он и решил место: вкладка встаёт в
+//! КОНЕЦ, а не на своё место в общем порядке, — иначе важные дёргались бы
+//! вправо и влево при каждом заходе в спрятанную. Важные стоят неподвижно,
+//! двигается только хвост.
 //!
 //! **В меню её при этом нет.** Пока вкладка стоит в полосе, бутерброд говорит
 //! «что ещё», а не повторяет то, что и так видно: одно и то же место за раз
 //! одно.
+//!
+//! **Бутерброд стоит ПЕРЕД вкладками** (решение владельца 24.12.2026) —
+//! сразу за стрелками хода, у левого края полосы. Значок у него три
+//! горизонтальные черты (`icons/menu.svg`), а не три точки: точки в этом ящике
+//! значат «прочие действия над предметом» (`Menu` по умолчанию, ⋮ панели), и
+//! занимать их вторым смыслом нельзя.
 //!
 //! Номер, который орган отдаёт наружу, — это место вкладки в том порядке, в
 //! каком их дали. Он не зависит от того, где вкладка нарисована сейчас, и
 //! потому зовущему не надо пересчитывать ничего при переходах.
 
 use gpui::{
-    div, prelude::FluentBuilder, px, App, ElementId, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, RenderOnce, SharedString, Styled, Window,
+    prelude::FluentBuilder, px, App, ElementId, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, RenderOnce, SharedString, Styled, Window,
 };
-use gpui_component::{h_flex, tab::TabBar, ActiveTheme};
+use gpui_component::{h_flex, tab::TabBar};
 use std::rc::Rc;
 
 /// `crate::Handler` сюда не годится — он под `&ClickEvent`, а вкладкам нужно
@@ -91,18 +99,26 @@ impl Tabs {
         self
     }
 
-    /// Что стоит в полосе: важные, а между ними — текущая спрятанная, на
-    /// своём месте в общем порядке.
+    /// Что стоит в полосе: важные в своём порядке, а за ними — текущая
+    /// спрятанная, если она открыта.
+    ///
+    /// Хвостом, а не на своём месте: иначе важные дёргались бы при каждом
+    /// заходе в спрятанную вкладку.
     ///
     /// Отдаёт МЕСТА в исходном порядке, а не подписи: по ним зовущий и узнаёт,
     /// что выбрали, и ему не нужно знать, где вкладка нарисована.
     pub fn strip(&self) -> Vec<usize> {
-        self.items
+        let mut strip: Vec<usize> = self
+            .items
             .iter()
             .enumerate()
-            .filter(|(i, item)| !item.hidden || *i == self.current)
+            .filter(|(_, item)| !item.hidden)
             .map(|(i, _)| i)
-            .collect()
+            .collect();
+        if self.items.get(self.current).is_some_and(|item| item.hidden) {
+            strip.push(self.current);
+        }
+        strip
     }
 
     /// Что под бутербродом: спрятанные, кроме той, что сейчас стоит в полосе.
@@ -117,8 +133,7 @@ impl Tabs {
 }
 
 impl RenderOnce for Tabs {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let t = cx.theme();
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let strip = self.strip();
         let under_more = self.under_more();
         // Место текущей вкладки СРЕДИ НАРИСОВАННЫХ — не то же, что её место в
@@ -135,9 +150,28 @@ impl RenderOnce for Tabs {
             // Нажатие не уходит выше: полоса заголовка окна ставит «тащить
             // окно» на нажатие в любом своём месте и трогается с первым же
             // движением мыши. Без этого вкладку нажать нельзя — дрогнувшая
-            // рука уводит окно. Кнопки ящика гасят нажатие у себя сами
-            // (`IconButton`), а вкладки набора за себя постоять не могут.
+            // рука уводит окно. Кнопки ящика со своим нажатием гасят его
+            // сами, а вкладки набора и триггер меню за себя постоять не
+            // могут: за них это делает полоса.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .when(!under_more.is_empty(), |this| {
+                let mut menu = crate::Menu::new(more_id.clone())
+                    .width(px(220.))
+                    .trigger(crate::IconButton::bare(
+                        (more_id, "glyph"),
+                        "icons/menu.svg",
+                    ));
+                for at in under_more {
+                    let label = self.items[at].label.clone();
+                    let handler = on_select.clone();
+                    menu = menu.item(label, move |window, cx| {
+                        if let Some(handler) = &handler {
+                            handler(&at, window, cx);
+                        }
+                    });
+                }
+                this.child(menu)
+            })
             .child({
                 let strip_for_click = strip.clone();
                 let handler = on_select.clone();
@@ -150,19 +184,6 @@ impl RenderOnce for Tabs {
                             handler(at, window, cx);
                         }
                     })
-            })
-            .when(!under_more.is_empty(), |this| {
-                let mut menu = crate::Menu::new(more_id).width(px(220.));
-                for at in under_more {
-                    let label = self.items[at].label.clone();
-                    let handler = on_select.clone();
-                    menu = menu.item(label, move |window, cx| {
-                        if let Some(handler) = &handler {
-                            handler(&at, window, cx);
-                        }
-                    });
-                }
-                this.child(div().text_color(t.muted_foreground).child(menu))
             })
     }
 }
@@ -206,22 +227,26 @@ mod tests {
     }
 
     #[test]
+    fn the_hidden_tab_comes_last_so_the_important_ones_stay_put() {
+        assert_eq!(
+            five().current(2).strip(),
+            vec![0, 1, 2],
+            "спрятанная встаёт хвостом, а не на своё место: иначе важные дёргались бы при каждом заходе в неё"
+        );
+        assert_eq!(
+            five().current(4).strip(),
+            vec![0, 1, 4],
+            "и хвост один: за важными стоит ровно та спрятанная, что открыта"
+        );
+    }
+
+    #[test]
     fn the_tab_that_stands_in_the_strip_leaves_the_menu() {
         let t = five().current(3);
         assert_eq!(
             t.under_more(),
             vec![2, 4],
             "бутерброд говорит «что ещё», а не повторяет видимое: одно и то же место за раз одно"
-        );
-    }
-
-    #[test]
-    fn the_hidden_tab_keeps_its_place_in_the_order() {
-        let t = five().current(2);
-        assert_eq!(
-            t.strip(),
-            vec![0, 1, 2],
-            "вкладка выходит в полосу на своё место в общем порядке, а не в конец: порядок разделов человек помнит"
         );
     }
 
