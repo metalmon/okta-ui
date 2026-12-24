@@ -414,18 +414,26 @@ impl RenderOnce for Panel {
                     .when_some(self.menu.filter(|_| shows_exits), |this, menu| {
                         this.child(menu)
                     })
-                    .when(shows_exits, |this| {
-                        this.child({
-                            let on_close = self.on_close.clone();
-                            crate::IconButton::bare("panel-close", "icons/x.svg").on_click(
-                                move |e, window, cx| {
-                                    if let Some(h) = &on_close {
-                                        h(e, window, cx)
-                                    }
-                                },
+                    // Крестик рисуется, ТОЛЬКО если зовущий дал ему дело.
+                    // Прежде он стоял у всякой панели, а действие звалось
+                    // лишь при `on_close` — то есть у панели, которую
+                    // закрывать нечем, крестик был нарисован и мёртв.
+                    // Кнопка, которая обещает действие и не делает его, хуже
+                    // отсутствующей: человек жмёт её, ничего не происходит, и
+                    // он считает сломанным окно, а не кнопку.
+                    //
+                    // Нашлось на окне 1c-connect 24.12.2026: там панель висит
+                    // всегда (`PanelMode::Over`), закрывать её некуда, и
+                    // `on_close` зовущий законно не задаёт.
+                    .when_some(
+                        self.on_close.filter(|_| shows_exits),
+                        |this, on_close| {
+                            this.child(
+                                crate::IconButton::bare("panel-close", "icons/x.svg")
+                                    .on_click(move |e, window, cx| on_close(e, window, cx)),
                             )
-                        })
-                    }),
+                        },
+                    ),
             )
             .child(v_flex().flex_1().min_h_0().pt_3().children(self.children))
             .when(has_foot, |this| {
