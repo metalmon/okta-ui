@@ -54,7 +54,7 @@ const THEME_JSON: &str = include_str!("../theme/okta.json");
 #[cfg(test)]
 thread_local! {
     static LAST_SCROLLBAR_THUMB_WIDTH: std::cell::Cell<Option<gpui::Pixels>> =
-        std::cell::Cell::new(None);
+        const { std::cell::Cell::new(None) };
 }
 
 /// Шрифты везём с собой: на машине заказчика и на Астре их нет, а окно уезжает

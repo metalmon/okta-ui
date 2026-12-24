@@ -132,7 +132,7 @@ use gpui::{
     div, prelude::FluentBuilder, px, App, ClickEvent, ElementId, IntoElement, ParentElement,
     Pixels, RenderOnce, SharedString, Styled, Window,
 };
-use gpui_component::{h_flex, v_flex, ActiveTheme, Icon};
+use gpui_component::{h_flex, v_flex, Icon};
 use std::rc::Rc;
 
 /// Строка о том, что следующий вопрос ждёт своей очереди.

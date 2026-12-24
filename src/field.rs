@@ -196,6 +196,42 @@ impl Field {
     }
 }
 
+/// Меню по правой кнопке — своё, по-русски.
+///
+/// **Живёт здесь, а зовут отовсюду.** Поле — дом ввода в ящике, но ввод в
+/// ящике не только у него: строка поиска ([`crate::Find`]) заводит своё. Один
+/// носитель слов на все вводы: вторая копия разошлась бы с первой при первой
+/// же правке.
+///
+/// **Почему своё, а не перевод чужого.** Набор зовёт нас с ПУСТЫМ меню
+/// (`custom(NativeMenu::new(), …)` в `input.rs`), а свой перечень пунктов
+/// держит закрытым (`enum NativeMenuItem` не вывезен). Значит отданное меню
+/// нельзя ни прочесть, ни переписать — можно только собрать взамен. Слова у
+/// набора идут через `t!("Input.Cut")` и тому подобные, а русского среди его
+/// языков нет (en, zh-CN, zh-HK, zh-TW, it) и подложить его снаружи нельзя:
+/// переводы вшиты в него при сборке.
+///
+/// **Дела берём его же.** `Cut`, `Copy`, `Paste`, `SelectAll` — те самые,
+/// что шлёт набор; меняются только подписи и язык.
+///
+/// **Чего мы не можем:** гасить неподходящий пункт. Набор гасит «Вырезать» у
+/// поля только для чтения и «Копировать» у пароля, но меру эту
+/// (`context_menu_capabilities`) он наружу не отдаёт, а своей у нас нет —
+/// у поля нет двери «только для чтения». Негодный пункт просто ничего не
+/// делает. Появится у поля такая дверь — мера появится вместе с ней.
+///
+/// **Вид меню не наш и быть нашим не может.** Рисует его сама система
+/// (`CreatePopupMenu` и `TrackPopupMenuEx` на Windows), оттуда и синева, и
+/// тень, и скругление. Нужен наш вид — это значит рисовать своё меню вместо
+/// системного, и тогда оно потеряет повадки системного.
+pub(crate) fn russian_menu(menu: gpui_component::native_menu::NativeMenu) -> gpui_component::native_menu::NativeMenu {
+    menu.menu("Вырезать", Box::new(gpui_component::input::Cut))
+        .menu("Копировать", Box::new(gpui_component::input::Copy))
+        .menu("Вставить", Box::new(gpui_component::input::Paste))
+        .separator()
+        .menu("Выделить всё", Box::new(gpui_component::input::SelectAll))
+}
+
 impl RenderOnce for Field {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
@@ -252,7 +288,12 @@ impl RenderOnce for Field {
                                 .text_color(t.foreground)
                                 .when(self.mono, |this| this.font_family(crate::theme::MONO))
                                 .child(
-                                    Input::new(&state).appearance(false).when(secret, |this| {
+                                    Input::new(&state)
+                                        .appearance(false)
+                                        // Меню по правой кнопке — своё и
+                                        // по-русски: см. `russian_menu`.
+                                        .context_menu(|menu, _, _| russian_menu(menu))
+                                        .when(secret, |this| {
                                         this.content_type(
                                             gpui_component::input::InputContentType::Password,
                                         )

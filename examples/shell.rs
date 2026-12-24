@@ -110,6 +110,12 @@ impl Render for Rail {
     }
 }
 
+/// Ряд раздела: слово, знак состояния, пояснение справа.
+type Line<'a> = (&'a str, Mark, &'a str);
+
+/// Группа рядов: заголовок (пустой — без заголовка) и сами ряды.
+type Group<'a> = (&'a str, &'a [Line<'a>]);
+
 struct Work {
     draws: usize,
     panel: Entity<Panel>,
@@ -119,7 +125,7 @@ impl Render for Work {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         tick("середина", &mut self.draws);
 
-        let groups: [(&str, &[(&str, Mark, &str)]); 3] = [
+        let groups: [Group; 3] = [
             (
                 "",
                 &[

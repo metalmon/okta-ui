@@ -53,7 +53,7 @@ use gpui::{
 use gpui_component::{
     h_flex,
     input::{Input, InputState},
-    v_flex, ActiveTheme,
+    v_flex,
 };
 use std::rc::Rc;
 
@@ -412,6 +412,9 @@ impl RenderOnce for Panel {
                                                                 name_field.as_ref().unwrap(),
                                                             )
                                                             .appearance(false)
+                                                            .context_menu(|menu, _, _| {
+                                                                crate::field::russian_menu(menu)
+                                                            })
                                                             .text_size(crate::theme::size::PANEL)
                                                             .font_weight(
                                                                 crate::theme::weight::HEADING,

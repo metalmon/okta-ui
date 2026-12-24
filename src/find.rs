@@ -123,7 +123,11 @@ impl RenderOnce for Find {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .child(Input::new(&self.state).appearance(false)),
+                        .child(
+                            Input::new(&self.state)
+                                .appearance(false)
+                                .context_menu(|menu, _, _| crate::field::russian_menu(menu)),
+                        ),
                 )
             })
             .map(|this| match &tuck {
