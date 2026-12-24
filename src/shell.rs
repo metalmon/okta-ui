@@ -214,6 +214,164 @@ fn panel_fits(viewport: f32, rail: f32, panel: f32) -> bool {
 mod tests {
     use super::*;
 
+    /// **Кеш панели не морозит её содержимое.**
+    ///
+    /// `Shell` кладёт панель `AnyView::cached` — кеш в GPUI не умолчание, а
+    /// запрос, и вопрос «когда он протухает» решает не докстрока, а движок.
+    /// Читается это двояко: кадр переиспользуется, если вид не помечен
+    /// грязным (`Window::dirty_views`), а `cx.notify()` на ПРЕДКЕ помечает
+    /// предка и его предков, но не потомка. Отсюда страх: зовущий, который
+    /// положил в панель тонкую обёртку над своим состоянием, увидит её
+    /// застывшей.
+    ///
+    /// Страх снимается опытом, а не чтением. Довод, почему всё же
+    /// перерисовывается, в движке есть (`view.rs`: кадр переиспользуется
+    /// только при `!window.refreshing`, а на время перерисовки любого
+    /// предка `refreshing` взведён на всё поддерево) — но доводом такой
+    /// важности нельзя пользоваться, не проверив: цена ошибки — окно,
+    /// которое молча перестаёт отвечать.
+    ///
+    /// Первое утверждение здесь не пассажир: без него проба зеленела бы и
+    /// тогда, когда панель не попала в дерево вовсе.
+    #[gpui::test]
+    fn the_cached_panel_redraws_when_its_host_notifies(cx: &mut gpui::TestAppContext) {
+        use gpui::{AppContext, Context, Entity, Render};
+        use std::{cell::Cell, rc::Rc};
+
+        struct Blank;
+        impl Render for Blank {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+
+        /// Содержимое панели: считает собственные отрисовки.
+        struct Counted(Rc<Cell<usize>>);
+        impl Render for Counted {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.0.set(self.0.get() + 1);
+                div()
+            }
+        }
+
+        /// Хозяин окна — ровно та раскладка, что у окна коннектора: рейки
+        /// нет, панель висячая, содержимое панели отдельной сущностью.
+        struct Host {
+            work: Entity<Blank>,
+            panel: Entity<Counted>,
+        }
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                Shell::new(self.work.clone())
+                    .panel(self.panel.clone())
+                    .panel_mode(PanelMode::Over)
+            }
+        }
+
+        cx.update(gpui_component::init);
+        let drawn = Rc::new(Cell::new(0usize));
+        let counter = drawn.clone();
+        let (host, cx) = cx.add_window_view(move |_, cx| Host {
+            work: cx.new(|_| Blank),
+            panel: cx.new(|_| Counted(counter)),
+        });
+        cx.run_until_parked();
+
+        let first = drawn.get();
+        assert!(
+            first > 0,
+            "содержимое панели не отрисовалось ни разу — значит проба ниже меряет пустоту, а не кеш"
+        );
+
+        host.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+
+        assert!(
+            drawn.get() > first,
+            "панель не перерисовалась на извещение хозяина: кеш `Shell` морозит её содержимое, и окно молча показывает вчерашнее состояние"
+        );
+    }
+
+    /// То же, но извещает САМО СОСТОЯНИЕ, а не хозяин окна.
+    ///
+    /// Этот случай и описывала находка разбора безопасности: содержимое
+    /// панели читает чужую сущность, та меняется и извещает о себе — а
+    /// хозяин окна при этом не трогается вовсе. Если бы кеш держался только
+    /// на извещении предка, человек видел бы вчерашнее состояние в панели,
+    /// и для окна, которое спрашивает разрешение, это не косметика.
+    #[gpui::test]
+    fn the_cached_panel_redraws_when_the_state_it_reads_notifies(cx: &mut gpui::TestAppContext) {
+        use gpui::{AppContext, Context, Entity, Render};
+        use std::{cell::Cell, rc::Rc};
+
+        struct Blank;
+        impl Render for Blank {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+
+        struct Flag(bool);
+
+        /// Содержимое панели читает состояние и считает свои отрисовки.
+        struct Counted {
+            flag: Entity<Flag>,
+            drawn: Rc<Cell<usize>>,
+        }
+        impl Render for Counted {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                self.drawn.set(self.drawn.get() + 1);
+                let on = self.flag.read(cx).0;
+                div().when(on, |this| this.w_full())
+            }
+        }
+
+        struct Host {
+            work: Entity<Blank>,
+            panel: Entity<Counted>,
+        }
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                Shell::new(self.work.clone())
+                    .panel(self.panel.clone())
+                    .panel_mode(PanelMode::Over)
+            }
+        }
+
+        cx.update(gpui_component::init);
+        let drawn = Rc::new(Cell::new(0usize));
+        let counter = drawn.clone();
+        let (host, cx) = cx.add_window_view(move |_, cx| {
+            let flag = cx.new(|_| Flag(false));
+            Host {
+                work: cx.new(|_| Blank),
+                panel: cx.new(|_| Counted {
+                    flag,
+                    drawn: counter,
+                }),
+            }
+        });
+        cx.run_until_parked();
+
+        let first = drawn.get();
+        assert!(
+            first > 0,
+            "содержимое панели не отрисовалось ни разу — значит проба ниже меряет пустоту, а не кеш"
+        );
+
+        let flag = host.read_with(cx, |host, cx| host.panel.read(cx).flag.clone());
+        flag.update(cx, |flag, cx| {
+            flag.0 = true;
+            cx.notify();
+        });
+        cx.run_until_parked();
+
+        assert!(
+            drawn.get() > first,
+            "панель не перерисовалась на извещение состояния, которое она читает: на экране осталось вчерашнее, а хозяин окна об изменении не знает и не перерисует"
+        );
+    }
+
     #[test]
     fn panel_width_follows_window() {
         // Окно из чертежа даёт ровно чертёжные 338.
