@@ -34,6 +34,8 @@ pub struct Button {
     label: SharedString,
     kind: Kind,
     fixed: bool,
+    /// Во всю ширину родителя: см. [`Button::full`].
+    wide: bool,
     enabled: bool,
     on_click: Option<crate::Handler>,
 }
@@ -45,6 +47,7 @@ impl Button {
             label: label.into(),
             kind: Kind::Plain,
             fixed: false,
+            wide: false,
             enabled: true,
             on_click: None,
         }
@@ -58,6 +61,18 @@ impl Button {
     /// Кнопка подвала панели: постоянной ширины.
     pub fn foot(mut self) -> Self {
         self.fixed = true;
+        self
+    }
+
+    /// Кнопка во всю ширину формы, отдельной строкой.
+    ///
+    /// Вторая из двух законных форм кнопки у поля (закон окна,
+    /// `interface-blocks.md`): либо значок вплотную справа от поля
+    /// ([`crate::Field::action`]), либо вот эта — во всю ширину под полями.
+    /// Третьей формы — кнопки со словом рядом с полем через зазор — закон не
+    /// знает, а витрина собирала её до 0.9.0 и тем учила неверному.
+    pub fn full(mut self) -> Self {
+        self.wide = true;
         self
     }
 
@@ -99,7 +114,9 @@ impl RenderOnce for Button {
             .flex_shrink_0()
             .h(crate::theme::height::CONTROL)
             .map(|this| {
-                if self.fixed {
+                if self.wide {
+                    this.w_full()
+                } else if self.fixed {
                     this.w(px(FOOT_WIDTH))
                 } else {
                     this.px(px(14.))

@@ -1013,16 +1013,27 @@ impl Work {
 
         v_flex()
             .pb(px(24.))
-            .child(label("Поле с кнопкой выбора — путь рабочего места", cx))
-            .child(
-                h_flex()
-                    .w_full()
-                    .gap(px(7.))
-                    .child(div().flex_1().child(field(&self.cred, true, window, cx)))
-                    .child(Button::new("pick", "Выбрать…")),
-            )
-            .child(label("Поле без кнопки — путь на машине", cx))
-            .child(field(&self.mount, true, window, cx))
+            // Поле — ОРГАН (`okta_ui::Field`), а не сборка из подписи и
+            // ввода руками. Пока витрина собирала его своими `label`/`field`,
+            // каждый, кто смотрел сюда как на образец, переписывал их у себя
+            // — так и вышло у окна 1c-connect.
+            .child(div().pt_4().child(
+                // Кнопка у поля СЛИТНАЯ и со значком: это первая из двух
+                // законных форм. Прежде здесь стояла третья — кнопка со
+                // словом через зазор, — которой закон окна не знает.
+                okta_ui::Field::new("Путь рабочего места", &self.cred)
+                    .mono(true)
+                    .action(
+                        IconButton::bare("pick", "icons/folder.svg").tooltip("Выбрать папку"),
+                    ),
+            ))
+            .child(div().pt_4().child(
+                okta_ui::Field::new("Путь на машине", &self.mount).mono(true),
+            ))
+            // Вторая законная форма: кнопка во всю ширину отдельной строкой.
+            .child(div().pt_4().child(
+                Button::new("check-path", "Проверить путь").full(),
+            ))
             .child(label("Переключатель рода", cx))
             .child(
                 // Орган набора, а не две крашеные коробки: он переключается,

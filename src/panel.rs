@@ -100,6 +100,8 @@ pub struct Panel {
     title: SharedString,
     crumb: Option<SharedString>,
     action: Option<crate::Button>,
+    /// Второе действие подвала: см. [`Panel::second`].
+    second: Option<crate::Button>,
     menu: Option<crate::Menu>,
     on_close: Option<Handler>,
     on_back: Option<Handler>,
@@ -117,6 +119,7 @@ impl Panel {
             title: title.into(),
             crumb: None,
             action: None,
+            second: None,
             menu: None,
             on_close: None,
             on_back: None,
@@ -136,6 +139,18 @@ impl Panel {
     }
 
     /// Действие внизу справа. Нет действия — нет и кнопки.
+    /// Второе действие подвала, левее главного.
+    ///
+    /// Законное исключение из правила «в подвале возврат слева и ОДНА
+    /// значимая кнопка справа»: у формы ЗАВЕДЕНИЯ возврата нет — возвращаться
+    /// некуда, предмета ещё не существует, — и его место занимает отказ
+    /// («Отмена» рядом с «Создать»). Для всех прочих панелей второе действие
+    /// не нужно: там слева стоит возврат.
+    pub fn second(mut self, button: crate::Button) -> Self {
+        self.second = Some(button);
+        self
+    }
+
     pub fn action(mut self, button: crate::Button) -> Self {
         self.action = Some(button);
         self
@@ -241,7 +256,9 @@ impl Panel {
     /// панель с одним возвратом осталась бы с пустой полосой отступа
     /// вместо «подвала нет вовсе».
     pub fn shows_foot(&self) -> bool {
-        self.action.is_some() || (self.on_back.is_some() && self.shows_exits())
+        self.action.is_some()
+            || self.second.is_some()
+            || (self.on_back.is_some() && self.shows_exits())
     }
 
     /// Отвечает, берёт ли панель клавишу на себя, и как.
@@ -490,6 +507,12 @@ impl RenderOnce for Panel {
                             )
                         })
                         .child(div().flex_1())
+                        // Отказ стоит ЛЕВЕЕ главного действия и вплотную к
+                        // нему: так пара читается одним решением, а не двумя
+                        // кнопками по углам.
+                        .when_some(self.second, |this, button| {
+                            this.child(div().pr(px(8.)).child(button))
+                        })
                         // Действие (например, «Сохранить») не выход из
                         // панели — оно относится к содержимому, а не к
                         // имени, и правка его не гасит.
