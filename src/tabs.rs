@@ -99,6 +99,11 @@ struct Item {
     note: Option<SharedString>,
     /// Под бутербродом ли вкладка. Ставит зовущий: см. докстроку модуля.
     hidden: bool,
+    /// Счёт на вкладке: сколько там чего-то ждёт. `None` — счёта нет вовсе.
+    ///
+    /// Ноль и отсутствие — РАЗНОЕ. «0» говорит «я считал, и там пусто»;
+    /// пустота говорит «я не считал». Решает зовущий, что из этого правда.
+    count: Option<usize>,
 }
 
 
@@ -165,6 +170,7 @@ impl Tabs {
             label: label.into(),
             note: None,
             hidden: false,
+            count: None,
         });
         self
     }
@@ -184,7 +190,29 @@ impl Tabs {
             label: label.into(),
             note: Some(note.into()),
             hidden: true,
+            count: None,
         });
+        self
+    }
+
+    /// Счёт на вкладке: сколько там чего-то ждёт человека.
+    ///
+    /// `at` — место вкладки в том порядке, в каком их давали, той же мерой,
+    /// что и у [`Tabs::current`]. Счёт стоит отдельным зовом, а не доводом
+    /// [`Tabs::tab`], потому что он меняется на каждой отрисовке, а имя
+    /// вкладки — никогда.
+    ///
+    /// Цветного пятна у счёта нет: число говорит числом. Пятно на вкладке
+    /// кричало бы громче самой вкладки, а вкладка — главный ход по окну.
+    pub fn count(mut self, at: usize, count: usize) -> Self {
+        debug_assert!(
+            at < self.items.len(),
+            "счёт поставлен вкладке {at}, а их всего {} — число не покажется нигде; вкладки считаются с нуля, в том порядке, в каком их давали",
+            self.items.len()
+        );
+        if let Some(item) = self.items.get_mut(at) {
+            item.count = Some(count);
+        }
         self
     }
 
@@ -310,6 +338,7 @@ impl RenderOnce for Tabs {
                     strip.iter().enumerate().map(|(place, at)| {
                 let at = *at;
                 let label = self.items[at].label.clone();
+                let count = self.items[at].count;
                 let handler = on_select.clone();
                 let current = at == self.current;
                 // Воздух открытая забирает ФИГУРОЙ, а не раскладкой: её
@@ -366,6 +395,18 @@ impl RenderOnce for Tabs {
                         )
                     })
                     .child(label)
+                    .children(count.map(|count| {
+                        gpui::div()
+                            .pl(px(6.))
+                            .font_family(crate::theme::MONO)
+                            .text_size(crate::theme::size::NOTE)
+                            // Открытая вкладка говорит счёт в полную силу, у
+                            // прочих он приглушён: иначе ряд чисел перебивал
+                            // собой имена разделов, ради которых полоса и
+                            // стоит.
+                            .when(!current, |this| this.opacity(0.7))
+                            .child(count.to_string())
+                    }))
                     .on_click(move |_, window, cx| {
                         if let Some(handler) = &handler {
                             handler(&at, window, cx);
@@ -379,6 +420,36 @@ impl RenderOnce for Tabs {
 
 #[cfg(test)]
 mod tests {
+    /// Счёт ложится на названную вкладку и ни на какую другую.
+    ///
+    /// Мера места у счёта та же, что у `current`, — место в исходном порядке,
+    /// а не в полосе. Полоса прячет часть вкладок под бутерброд, и считать по
+    /// ней значило бы отдавать счёт соседу всякий раз, как что-то спрячется.
+    #[test]
+    fn the_count_lands_on_the_named_tab() {
+        let tabs = super::Tabs::new("t")
+            .tab("Связь")
+            .more("Журнал", "что происходило")
+            .tab("Правка")
+            .count(1, 7);
+        let counts: Vec<_> = tabs.items.iter().map(|item| item.count).collect();
+        assert_eq!(counts, vec![None, Some(7), None]);
+    }
+
+    /// Ноль — это счёт, а не его отсутствие: «я считал, и там пусто».
+    #[test]
+    fn zero_is_a_count_and_not_its_absence() {
+        let tabs = super::Tabs::new("t").tab("Журнал").count(0, 0);
+        assert_eq!(tabs.items[0].count, Some(0));
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "счёт поставлен вкладке 3, а их всего 2")]
+    fn a_count_for_a_tab_that_is_not_there_is_a_caller_mistake() {
+        let _ = super::Tabs::new("t").tab("Связь").tab("Правка").count(3, 1);
+    }
+
     use super::*;
 
     fn five() -> Tabs {

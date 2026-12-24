@@ -22,12 +22,15 @@ use gpui::{
 use gpui_component::{
     collapsible::Collapsible,
     h_flex,
-    input::{Input, InputState},
+    input::InputState,
     select::{Select, SelectState},
     tab::TabBar,
     v_flex, ActiveTheme, Icon, IndexPath, Root, ThemeMode, TitleBar, WindowExt,
 };
-use okta_ui::{theme, Block, Button, Chip, IconButton, Mark, PanelMode, Row, Rows, Shell};
+use okta_ui::{
+    theme, Block, Button, Chip, IconButton, LogLine, Mark, Notice, PanelMode, Row, Rows, Shell,
+    Share, Sign, Stage, Step,
+};
 
 /// Путь файла учётных данных в образце формы: в окне он с рабочего места,
 /// значит виндовый.
@@ -384,6 +387,15 @@ impl Render for Bar {
                             tabs.more(*name, Screen::all()[i].0.note())
                         };
                     }
+                    // Счёт на вкладке: сколько там ждёт человека. Показан на
+                    // «Ходе» нарочно — это единственный раздел витрины, где
+                    // что-то и правда может ждать.
+                    if let Some(at) = Screen::all()
+                        .iter()
+                        .position(|(s, _, _)| *s == Screen::Progress)
+                    {
+                        tabs = tabs.count(at, 2);
+                    }
                     this.child(
                         // Блок вкладок тянется во всю высоту полосы, а соседние
                         // значки остаются по её середине: `self_stretch` просит
@@ -703,66 +715,6 @@ fn label(text: &str, cx: &App) -> impl IntoElement {
         .child(text.to_string())
 }
 
-/// Поле ввода: настоящее, с подчёркиванием в фокусе.
-///
-/// Рамка-свечение у набора в этом окне чужая: она загорается и тянет взгляд.
-/// Подчёркивание говорит «каретка здесь» и молчит в остальное время.
-fn field(state: &Entity<InputState>, mono: bool, window: &Window, cx: &App) -> impl IntoElement {
-    let focused = state.read(cx).focus_handle(cx).is_focused(window);
-    div()
-        .when(mono, |this| this.font_family(theme::MONO))
-        .border_b_2()
-        .border_color(if focused {
-            cx.theme().ring
-        } else {
-            gpui::transparent_white()
-        })
-        .child(Input::new(state).focus_bordered(false))
-}
-
-/// Подпись поля внутри листа: без отбивки сверху — её даёт сам лист.
-fn label_plain(text: &str, cx: &App) -> impl IntoElement {
-    div()
-        .text_size(theme::size::LABEL)
-        .text_color(theme::caption(cx))
-        .child(text.to_string())
-}
-
-/// Знак состояния в своей коробке — тот же, что отметка чипа.
-///
-/// Цветных кружков в окне нет: состояние говорит знаком и словом, цвет только
-/// оттенок знака. Иначе «сломано» на одном экране сказано дважды.
-fn state_mark(mark: Mark, word: &str, cx: &App) -> impl IntoElement {
-    let color = match mark {
-        Mark::Ok => cx.theme().success,
-        Mark::Warn => cx.theme().warning,
-        Mark::Bad => cx.theme().danger,
-        Mark::Busy => cx.theme().info,
-        _ => theme::caption(cx),
-    };
-    h_flex()
-        .gap(px(11.))
-        .items_center()
-        .child(
-            div()
-                .flex_shrink_0()
-                .size(theme::height::GLYPH)
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(color)
-                .text_size(theme::size::MARK)
-                .map(|this| match mark {
-                    Mark::Ok => this.child(Icon::empty().path("icons/check.svg").size(theme::size::MARK)),
-                    Mark::Warn | Mark::Bad => this.child("!"),
-                    Mark::Busy => this.child("…"),
-                    Mark::Off => this.child("–"),
-                    Mark::None => this,
-                }),
-        )
-        .child(div().text_size(theme::size::TITLE).child(word.to_string()))
-}
-
 struct Work {
     current: Entity<Current>,
     open: Entity<PanelOpen>,
@@ -799,13 +751,13 @@ struct Work {
 }
 
 impl Render for Work {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match self.current.read(cx).now {
             Screen::Lists => self.lists(cx).into_any_element(),
             Screen::Progress => progress(cx).into_any_element(),
-            Screen::Forms => self.forms(window, cx).into_any_element(),
+            Screen::Forms => self.forms(cx).into_any_element(),
             Screen::Tree => self.tree_screen(cx).into_any_element(),
-            Screen::Entry => self.entry_screen(window, cx).into_any_element(),
+            Screen::Entry => self.entry_screen(cx).into_any_element(),
             Screen::Panel => self.panel_screen(cx).into_any_element(),
             Screen::Ask => self.ask_screen(cx).into_any_element(),
         }
@@ -894,215 +846,63 @@ impl Work {
             .child(
                 v_flex()
                     .gap_2()
-                    .child(state_mark(Mark::Ok, "Работает", cx))
-                    .child(state_mark(Mark::Bad, "Не работает", cx))
-                    .child(state_mark(Mark::Off, "Не проверялось", cx)),
+                    .child(Sign::new(Mark::Ok, "Работает"))
+                    .child(Sign::new(Mark::Bad, "Не работает"))
+                    .child(Sign::new(Mark::Off, "Не проверялось")),
             )
     }
 }
 
 /// Экран «Ход работы»: шаги обряда, полосы, журнал, тревога и замечание.
 fn progress(cx: &App) -> impl IntoElement {
-    let t = cx.theme();
-    // Кружков с заливкой нет: цветовые пятна не в строе этого окна. Номер шага
-    // стоит у всех трёх — иначе у сделанного он пропадал, и глаз искал первый.
-    // Идущий отличает не цвет, а ещё и линейка слева: по одной насыщенности
-    // его было не отличить от будущего, а это главное, что ищут на экране.
-    let step = |n: &str, title: &str, note: &str, done: bool, now: bool| {
-        // Две коробки, а не одна: `border_color` красит все стороны разом, и
-        // линейка идущего шага покрасила бы заодно волосяную линию снизу -
-        // через всю строку, чёрным. Снаружи линейка, внутри разделитель.
-        div()
-            .w_full()
-            // Линейка стоит у всех, у чужих прозрачная: иначе идущий шаг
-            // сдвигался бы на два пикселя.
-            .border_l_2()
-            .border_color(if now { t.foreground } else { gpui::transparent_white() })
-            .child(
-        h_flex()
-            .w_full()
-            .gap(px(13.))
-            .py(px(13.))
-            .pl(px(9.))
-            // Номер по центру обеих строк: по верхней он висит и тянет
-            // взгляд вверх, мимо подписи, ради которой шаг и читают.
-            .items_center()
-            .border_b_1()
-            .border_color(t.border.opacity(0.6))
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .size(px(22.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .font_family("JetBrains Mono")
-                    .text_size(theme::size::MARK)
-                    .map(|this| {
-                        if done {
-                            this.text_color(t.success)
-                        } else if now {
-                            this.text_color(t.foreground)
-                                .font_weight(theme::weight::NAME)
-                        } else {
-                            this.text_color(theme::caption(cx))
-                        }
-                    })
-                    .child(n.to_string()),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(2.))
-                    .child(
-                        div()
-                            .text_size(theme::size::TITLE)
-                            .font_weight(theme::weight::NAME)
-                            .when(done, |this| this.text_color(theme::caption(cx)))
-                            .child(title.to_string()),
-                    )
-                    .child(
-                        div()
-                            .text_size(theme::size::NOTE)
-                            .text_color(theme::caption(cx))
-                            .child(note.to_string()),
-                    ),
-            ),
-            )
-    };
-    // Полоса с числом: без числа видно долю, но не видно, доля чего.
-    let bar = |share: f32, count: &str| {
-        h_flex()
-            .w_full()
-            .gap_3()
-            .items_center()
-            .child(
-                div()
-                    .flex_1()
-                    // Тоньше чертёжных шести: сплошная заливка в шесть пикселей
-                    // читается грубо и перебивает собой строки вокруг.
-                    .h(px(4.))
-                    .rounded(px(2.))
-                    // Подложка линией, а не приглушённым: `muted` на бумаге
-                    // даёт 1,19:1, и пустой доли попросту не видно.
-                    .bg(t.border)
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .h_full()
-                            .w(gpui::relative(share))
-                            .rounded(px(2.))
-                            .bg(t.foreground.opacity(0.7)),
-                    ),
-            )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .font_family("JetBrains Mono")
-                    .text_size(theme::size::NOTE)
-                    .text_color(theme::caption(cx))
-                    .child(count.to_string()),
-            )
-    };
-    let log_line = |time: &str, mark: &str, text: &str, color| {
-        h_flex()
-            .w_full()
-            .gap_3()
-            .py(px(2.))
-            .border_b_1()
-            .border_color(t.border.opacity(0.4))
-            .font_family("JetBrains Mono")
-            .text_size(theme::size::NOTE)
-            .child(
-                div()
-                    .w(px(62.))
-                    .flex_shrink_0()
-                    .text_color(theme::caption(cx))
-                    .child(time.to_string()),
-            )
-            .child(
-                div()
-                    .w(px(14.))
-                    .flex_shrink_0()
-                    .text_color(color)
-                    .child(mark.to_string()),
-            )
-            .child(div().flex_1().min_w_0().child(text.to_string()))
-    };
-    // Замечание и тревога стоят на одной вертикали: поля у них одни, а разница
-    // в подложке. Разъехавшись, два «!» читались как разные знаки.
-    let notice = |color, text: &str, loud: bool| {
-        h_flex()
-            .w_full()
-            .gap_2()
-            .items_start()
-            .p_3()
-            .rounded(t.radius)
-            .when(loud, |this| this.bg(t.danger.opacity(0.07)))
-            .child(
-                div()
-                    .w(px(10.))
-                    .flex_shrink_0()
-                    .text_color(color)
-                    .font_family("JetBrains Mono")
-                    .child("!"),
-            )
-            .child(
-                // `min_w_0` обязателен: без него строка не переносится, а
-                // уезжает под край колонки и молча обрезается.
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(theme::size::NOTE)
-                    .when(!loud, |this| this.text_color(theme::caption(cx)))
-                    .child(text.to_string()),
-            )
-    };
-
     v_flex()
         .pb(px(24.))
         .child(label("Шаги обряда: сделано, идёт, впереди", cx))
         .child(
             v_flex()
-                .child(step("1", "Паспорт машины", "ядро 6.18.38 · 57 ГБ свободно", true, false))
-                .child(step("2", "Загрузка образов", "3 из 5 · backend-img", false, true))
-                .child(step("3", "Корень удостоверяющего центра", "ждёт", false, false)),
+                .child(
+                    Step::new("1", "Паспорт машины", Stage::Done)
+                        .note("ядро 6.18.38 · 57 ГБ свободно"),
+                )
+                .child(
+                    Step::new("2", "Загрузка образов", Stage::Now).note("3 из 5 · backend-img"),
+                )
+                .child(
+                    Step::new("3", "Корень удостоверяющего центра", Stage::Ahead).note("ждёт"),
+                ),
         )
         .child(label("Полоса хода: доля сделанного", cx))
         .child(
             v_flex()
                 .gap_3()
-                .child(bar(0.6, "3 из 5"))
-                .child(bar(1.0, "5 из 5")),
+                .child(Share::new(0.6, "3 из 5"))
+                .child(Share::new(1.0, "5 из 5")),
         )
         .child(label("Журнал: время, отметка, строка", cx))
         .child(
             v_flex()
-                .child(log_line("16:51:01", "·", "паспорт машины снят", theme::caption(cx)))
-                .child(log_line("16:51:04", "+", "образы загружены", t.success))
-                .child(log_line("16:51:09", "!", "комплект не выбран", t.danger)),
+                .child(LogLine::new("16:51:01", Mark::None, "паспорт машины снят"))
+                .child(LogLine::new("16:51:04", Mark::Ok, "образы загружены"))
+                .child(LogLine::new("16:51:09", Mark::Bad, "комплект не выбран")),
         )
         .child(label("Замечание и тревога", cx))
         .child(
             v_flex()
                 .gap_2()
-                .child(notice(
-                    t.warning,
+                .child(Notice::new(
+                    Mark::Warn,
                     "Имя папки занято. Подпись взята по родительской папке; внутри службы она должна быть своя.",
-                    false,
                 ))
-                .child(notice(
-                    t.danger,
+                .child(Notice::new(
+                    Mark::Bad,
                     "Права сотрудника на документ не проверяются. Спросивший получит ответ из любого документа этой службы.",
-                    true,
                 )),
         )
 }
 
 impl Work {
     /// Экран «Формы»: поля, выбор, переключатель рода, свёрнутое, файл.
-    fn forms(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn forms(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme();
         let open = self.more_open;
         let rod = self.rod;
@@ -1215,10 +1015,8 @@ impl Work {
                             .w_full()
                             .gap_2()
                             .pb_2()
-                            .child(label("Версия SMB", cx))
-                            .child(field(&self.smb, false, window, cx))
-                            .child(label("Кодировка имён", cx))
-                            .child(field(&self.encoding, false, window, cx)),
+                            .child(okta_ui::Field::new("Версия SMB", &self.smb))
+                            .child(okta_ui::Field::new("Кодировка имён", &self.encoding)),
                     ),
             )
     }
@@ -1373,7 +1171,7 @@ impl Work {
     }
 
     /// Экран «Вход»: лист по центру, поиск и ключ.
-    fn entry_screen(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn entry_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .pb(px(24.))
             .child(label("Поиск: сужает то, что уже на экране", cx))
@@ -1392,10 +1190,8 @@ impl Work {
                     .child(
                         okta_ui::Card::new("Подключение к машине")
                             .crumb("ssh на машину с установленным Вольтом")
-                            .child(label_plain("Адрес", cx))
-                            .child(field(&self.host, true, window, cx))
-                            .child(label_plain("Учётная запись", cx))
-                            .child(field(&self.user, false, window, cx))
+                            .child(okta_ui::Field::new("Адрес", &self.host).mono(true))
+                            .child(okta_ui::Field::new("Учётная запись", &self.user))
                             // Второй вход, а не отказ: окно проходится
                             // целиком на образцах, без машины.
                             .second(Button::new("demo", "Посмотреть на образцах"))
