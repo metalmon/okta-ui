@@ -98,6 +98,8 @@ pub struct Field {
     holding: Option<gpui::AnyElement>,
     /// Без этого поля дело не пойдёт, а оно пустое.
     needed: bool,
+    /// Скрыты ли знаки сейчас: см. [`Field::hidden`].
+    hidden: bool,
     /// Просят показать или скрыть знаки: см. [`Field::on_reveal`].
     on_reveal: Option<RevealHandler>,
 }
@@ -115,6 +117,7 @@ impl Field {
             secret: false,
             holding: None,
             needed: false,
+            hidden: false,
             on_reveal: None,
         }
     }
@@ -133,8 +136,23 @@ impl Field {
             secret: false,
             holding: Some(inner.into_any_element()),
             needed: false,
+            hidden: false,
             on_reveal: None,
         }
+    }
+
+    /// Скрыты ли знаки пароля ПРЯМО СЕЙЧАС.
+    ///
+    /// Отдельно от [`Field::secret`] нарочно: род поля не меняется от того,
+    /// смотрит ли человек на свой пароль. Слитое воедино, это снимало с
+    /// показанного пароля и род — он переставал быть паролем для чтения с
+    /// экрана и для хранилища. Нашло ревью безопасности 25.12.2026, сразу
+    /// после того, как я завёл глазок одной мерой на оба вопроса.
+    ///
+    /// Держит эту меру приложение: читать скрытость у набора нечем.
+    pub fn hidden(mut self, hidden: bool) -> Self {
+        self.hidden = hidden;
+        self
     }
 
     /// Просят показать или скрыть знаки пароля.
@@ -149,7 +167,14 @@ impl Field {
         self
     }
 
-    /// Пароль: знаки скрыты, и рядом глазок «показать».
+    /// Это поле ПАРОЛЯ.
+    ///
+    /// Признак рода, а не вида: он не меняется от того, смотрит человек на
+    /// свой пароль прямо сейчас или нет. От него зависит не только точка
+    /// вместо знака — ещё и то, чем поле назовётся для чтения с экрана, и
+    /// что предложит хранилище паролей. Показанный пароль остаётся паролем.
+    ///
+    /// Скрыты ли знаки сейчас — отдельный вопрос, [`Field::hidden`].
     ///
     /// **Глазок рисует орган, а не набор.** У набора он написан
     /// (`render_toggle_mask_button`), но не зван ни разу, а переключатель
@@ -297,6 +322,7 @@ impl RenderOnce for Field {
             .as_ref()
             .is_some_and(|s| s.read(cx).focus_handle(cx).is_focused(window));
         let secret = self.secret;
+        let hidden = self.hidden;
         debug_assert!(
             !(secret && self.action.is_some()),
             "у поля пароля уже есть кнопка — глазок «показать»; второй на то же место не встанет. Нужно своё действие рядом с паролем — значит это не `secret`"
@@ -311,10 +337,10 @@ impl RenderOnce for Field {
         let eye = self.on_reveal.map(|on_reveal| {
             crate::IconButton::bare(
                 gpui::ElementId::from(gpui::SharedString::from(format!("field-eye-{}", self.label))),
-                if secret { "icons/eye.svg" } else { "icons/eye-off.svg" },
+                if hidden { "icons/eye.svg" } else { "icons/eye-off.svg" },
             )
-            .tooltip(if secret { "Показать" } else { "Скрыть" })
-            .on_click(move |_, window, cx| on_reveal(&!secret, window, cx))
+            .tooltip(if hidden { "Показать" } else { "Скрыть" })
+            .on_click(move |_, window, cx| on_reveal(&!hidden, window, cx))
         });
 
         v_flex()
@@ -366,6 +392,10 @@ impl RenderOnce for Field {
                                         // Меню по правой кнопке — своё и
                                         // по-русски: см. `russian_menu`.
                                         .context_menu(|menu, _, _| russian_menu(menu))
+                                        // Род ставится ВСЕГДА, показан пароль или скрыт: от него зависит
+                                        // не только точка вместо знака, но и то, чем поле
+                                        // назовётся для чтения с экрана и что предложит
+                                        // хранилище паролей.
                                         .when(secret, |this| {
                                         this.content_type(
                                             gpui_component::input::InputContentType::Password,

@@ -1256,7 +1256,8 @@ impl Work {
             demo!(
                 "Спросить пароль и дать его посмотреть",
                 okta_ui::Field::new("Пароль", &self.secret)
-                    .secret(self.secret_hidden)
+                    .secret(true)
+                    .hidden(self.secret_hidden)
                     .on_reveal(cx.listener(|this, hide: &bool, window, cx| {
                         this.secret_hidden = *hide;
                         this.secret.update(cx, |s, cx| s.set_masked(*hide, window, cx));
