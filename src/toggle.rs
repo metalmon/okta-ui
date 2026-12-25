@@ -91,6 +91,8 @@ impl RenderOnce for Toggle {
                 self.id,
                 self.on,
                 self.on_switch,
+                None,
+                false,
                 cx,
             ))
     }

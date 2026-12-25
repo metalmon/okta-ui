@@ -316,7 +316,14 @@ impl RenderOnce for Leaf {
                 )
             })
             .when_some(self.switch, |this, on| {
-                this.child(crate::chip::switch_box(switch_id, on, self.on_switch, cx))
+                this.child(crate::chip::switch_box(
+                    switch_id,
+                    on,
+                    self.on_switch,
+                    None,
+                    false,
+                    cx,
+                ))
             })
             .when_some(self.on_click, |this, handler| {
                 this.on_click(move |e, window, cx| handler(e, window, cx))

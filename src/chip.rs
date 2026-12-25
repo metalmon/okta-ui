@@ -102,10 +102,16 @@ pub(crate) fn mark_box(mark: Mark, cx: &App) -> impl IntoElement {
 /// Своего состояния не держит, рисует то, что дали, а нажатие отдаёт наружу —
 /// положение ставит зовущий. Нажатие выше не уходит: оно иначе открыло бы
 /// панель тем же жестом, что переключает связь, — два ответа на один жест.
+///
+/// `hint` — что это за полоз и почему его сейчас нельзя: подсказка стоит у
+/// него ВСЕГДА, и запертый полоз без неё — молчание вместо причины.
+/// `locked` запирает: нажатие не доходит, вид приглушён.
 pub(crate) fn switch_box(
     id: ElementId,
     on: bool,
     on_switch: Option<SwitchHandler>,
+    hint: Option<SharedString>,
+    locked: bool,
     cx: &App,
 ) -> impl IntoElement {
     let t = cx.theme();
@@ -118,9 +124,18 @@ pub(crate) fn switch_box(
         .p(crate::theme::height::SWITCH_PAD)
         .flex()
         .items_center()
+        // Запертый приглушён целиком, а не только неподвижен: иначе
+        // единственное, чем он отличается от рабочего, — это молчание в ответ
+        // на нажатие.
+        .when(locked, |s| s.opacity(0.5))
         .when(on, |s| s.bg(t.slider_bar).justify_end())
         .when(!on, |s| s.bg(t.border).justify_start())
-        .when_some(on_switch, |this, handler| {
+        .when_some(hint, |this, text| {
+            this.tooltip(move |window, cx| {
+                gpui_component::tooltip::Tooltip::new(text.clone()).build(window, cx)
+            })
+        })
+        .when_some(on_switch.filter(|_| !locked), |this, handler| {
             this.cursor_pointer().on_click(move |_, window, cx| {
                 cx.stop_propagation();
                 handler(&!on, window, cx);
@@ -146,6 +161,10 @@ pub struct Chip {
     action: Option<crate::Button>,
     switch: Option<bool>,
     on_switch: Option<SwitchHandler>,
+    /// Что это за полоз и почему его сейчас нельзя: см. [`Chip::switch_hint`].
+    switch_hint: Option<SharedString>,
+    /// Полоз заперт: см. [`Chip::switch_locked`].
+    switch_locked: bool,
 }
 
 impl Chip {
@@ -161,6 +180,8 @@ impl Chip {
             action: None,
             switch: None,
             on_switch: None,
+            switch_hint: None,
+            switch_locked: false,
         }
     }
 
@@ -233,6 +254,29 @@ impl Chip {
         self
     }
 
+    /// Что это за полоз — и, если он заперт, почему.
+    ///
+    /// Подпись у полоза одна — положение, — и она не говорит, чем он
+    /// управляет. Подсказка говорит: «Доступ к 1С», «Нельзя включить: не
+    /// указана база». Запертому она обязательна (см.
+    /// [`Self::switch_locked`]): молчание в ответ на нажатие человек читает
+    /// как поломку.
+    pub fn switch_hint(mut self, hint: impl Into<SharedString>) -> Self {
+        self.switch_hint = Some(hint.into());
+        self
+    }
+
+    /// Полоз заперт: нажатие не доходит, вид приглушён.
+    ///
+    /// Для временного запрета — идёт операция, включать нечего, — а не для
+    /// «этого нельзя никогда»: то, чего нельзя никогда, полозом не рисуют.
+    /// Причина обязана стоять в [`Self::switch_hint`], и орган за этим следит
+    /// сам.
+    pub fn switch_locked(mut self, locked: bool) -> Self {
+        self.switch_locked = locked;
+        self
+    }
+
     /// Шеврон рисуется, только когда его попросили, чип нажимаем и свича нет.
     /// Одна мера на показ и на пробу: отрисовка зовёт её же, а не повторяет
     /// условие отдельно.
@@ -249,6 +293,10 @@ impl RenderOnce for Chip {
         debug_assert!(
             self.switch.is_none() || self.on_switch.is_some(),
             "у чипа есть switch, но нет on_switch: полоз нарисуется и не переключится, а свич — решение человека"
+        );
+        debug_assert!(
+            !self.switch_locked || self.switch_hint.is_some(),
+            "полоз заперт, но причина не названа (`switch_hint` пуст): человек нажмёт, ничего не случится, и поломкой он сочтёт программу"
         );
         let t = cx.theme();
         let clickable = self.on_click.is_some();
@@ -335,7 +383,14 @@ impl RenderOnce for Chip {
             // (`switch`), а нажатие отдаёт наружу (`on_switch`) — приложение
             // решает, ставить ли новое положение.
             .when_some(self.switch, |this, on| {
-                this.child(switch_box(switch_id, on, on_switch, cx))
+                this.child(switch_box(
+                    switch_id,
+                    on,
+                    on_switch,
+                    self.switch_hint,
+                    self.switch_locked,
+                    cx,
+                ))
             })
             .when_some(self.on_click, |this, handler| {
                 this.on_click(move |event, window, cx| handler(event, window, cx))
