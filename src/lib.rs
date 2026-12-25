@@ -84,6 +84,7 @@
 pub type Handler = std::rc::Rc<dyn Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App)>;
 
 pub mod ask;
+mod blank;
 mod block;
 mod card;
 mod chrome;
@@ -101,10 +102,12 @@ mod notice;
 mod panel;
 mod rail;
 mod rows;
+mod scroll;
 mod sel;
 mod share;
 mod sign;
 mod step;
+mod toggle;
 mod tree;
 mod who;
 mod shell;
@@ -120,6 +123,7 @@ pub mod theme;
 pub use gpui_component::ThemeMode;
 
 pub use ask::{Ask, Computer, Side, Toward};
+pub use blank::Blank;
 pub use block::Block;
 pub use card::Card;
 pub use chrome::Chrome;
@@ -136,12 +140,14 @@ pub use menu::{Edge, Menu};
 pub use notice::Notice;
 pub use panel::{KeyAnswer, Panel};
 pub use rail::{Rail, RailItem};
+pub use scroll::Scroll;
 pub use sel::Sel;
 pub use share::Share;
 pub use sign::Sign;
 pub use step::{Stage, Step};
 pub use rows::{Key, Row, Rows};
 pub use tabs::Tabs;
+pub use toggle::Toggle;
 pub use tree::{Leaf, Srv};
 pub use who::Who;
 pub use shell::{

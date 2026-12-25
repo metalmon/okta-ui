@@ -23,9 +23,8 @@ use gpui_component::{
     collapsible::Collapsible,
     h_flex,
     input::InputState,
-    select::{Select, SelectState},
     tab::TabBar,
-    v_flex, ActiveTheme, Icon, IndexPath, Root, ThemeMode, TitleBar, WindowExt,
+    v_flex, ActiveTheme, Icon, Root, ThemeMode, TitleBar, WindowExt,
 };
 use okta_ui::{
     theme, Block, Button, Chip, IconButton, LogLine, Mark, Notice, PanelMode, Row, Rows, Shell,
@@ -545,7 +544,9 @@ struct Side {
     new_path: Entity<InputState>,
     new_secret: Entity<InputState>,
     new_port: Entity<InputState>,
-    new_profile: Entity<SelectState<Vec<gpui::SharedString>>>,
+    /// Что выбрано в «Профиле» — место в списке. Держит витрина: орган
+    /// `Sel` своего состояния не держит.
+    new_profile: Option<usize>,
     /// Какая доля переключателя рода выбрана в форме заведения.
     new_rod: usize,
 }
@@ -617,13 +618,18 @@ impl Render for Side {
                                     .child("Подключаюсь"),
                             ),
                         ))
-                        // Список берётся у набора: `okta_ui::Sel` — это ВИД
-                        // коробки выбора, а не работающий выбор, и заменить
-                        // им `Select` нельзя. Разрыв назван разбором 25.12 и
-                        // ждёт своей задачи.
                         .child(okta_ui::Field::holding(
                             "Профиль",
-                            Select::new(&self.new_profile),
+                            okta_ui::Sel::new(
+                                "new-profile",
+                                ["Разработчик", "Бизнес-пользователь"],
+                                self.new_profile,
+                            )
+                            .hint("Выберите профиль")
+                            .on_pick(cx.listener(|this, at: &usize, _, cx| {
+                                this.new_profile = Some(*at);
+                                cx.notify();
+                            })),
                         ))
                         .child(okta_ui::Field::new("Порт", &self.new_port).mono(true)),
                 )
@@ -747,7 +753,8 @@ struct Work {
     mount: Entity<InputState>,
     smb: Entity<InputState>,
     encoding: Entity<InputState>,
-    scope: Entity<SelectState<Vec<gpui::SharedString>>>,
+    /// Что выбрано в «Области поиска» — место в списке.
+    scope: Option<usize>,
 }
 
 impl Render for Work {
@@ -850,6 +857,42 @@ impl Work {
                     .child(Sign::new(Mark::Bad, "Не работает"))
                     .child(Sign::new(Mark::Off, "Не проверялось")),
             )
+            .child(label("Пустое место: чего нет, почему и что сделать", cx))
+            .child(
+                Block::bare().child(
+                    okta_ui::Blank::new("Соединений пока нет")
+                        .note("Заведите первое — оно появится в этом списке и останется тут после перезапуска")
+                        .action(Button::new("blank-new", "Завести соединение").primary()),
+                ),
+            )
+            .child(label("Пустое место без действия: искали и не нашли", cx))
+            .child(Block::bare().child(okta_ui::Blank::new("Ничего не найдено")))
+            .child(label(
+                "Прокрутка: полоса стоит в поле, а не на значениях",
+                cx,
+            ))
+            .child(
+                // Высоту коробке назначает зовущий: у самого органа её нет,
+                // он занимает, сколько дали.
+                div()
+                    .w_full()
+                    .h(px(150.))
+                    .border_1()
+                    .border_color(cx.theme().border.opacity(0.6))
+                    .rounded(cx.theme().radius)
+                    .flex()
+                    .child(
+                        okta_ui::Scroll::new("scroll-demo").child(
+                            v_flex().px(px(10.)).children((1..=14).map(|n| {
+                                okta_ui::LogLine::new(
+                                    format!("16:5{}:0{}", n % 10, n % 10),
+                                    if n % 4 == 0 { Mark::Bad } else { Mark::None },
+                                    format!("строка журнала номер {n} — её видно только прокруткой"),
+                                )
+                            })),
+                        ),
+                    ),
+            )
     }
 }
 
@@ -946,8 +989,43 @@ impl Work {
                         .child("Пароль"),
                 ),
             )
-            .child(label("Выбор из списка", cx))
-            .child(Select::new(&self.scope))
+            .child(label("Выбор из списка: выбранное и невыбранное", cx))
+            .child(
+                okta_ui::Sel::new(
+                    "scope",
+                    [
+                        "По файловым серверам",
+                        "По службам MCP",
+                        "По всей машине",
+                    ],
+                    self.scope,
+                )
+                .on_pick(cx.listener(|this, at: &usize, _, cx| {
+                    this.scope = Some(*at);
+                    cx.notify();
+                })),
+            )
+            .child(label("Переключатель строкой: слово слева, полоз справа", cx))
+            .child(
+                Block::bare()
+                    .child(
+                        okta_ui::Toggle::new("t-live", "Соединение живо", self.chip_switch)
+                            .note("Пока включено, звонить может любая сторона")
+                            .on_switch(cx.listener(|this, on: &bool, _, cx| {
+                                this.chip_switch = *on;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        okta_ui::Toggle::new("t-auto", "Запускать при входе", false)
+                            .on_switch(|_, _, _| {}),
+                    ),
+            )
+            .child(label("Готовый текст: его копируют целиком", cx))
+            .child(okta_ui::Code::new(
+                "code-demo",
+                r"1c-connect serve --config C:\ProgramData\1c-connect\1c-connect.toml",
+            ))
             .child(label("Файл: путь, который показывают, а не правят", cx))
             .child(
                 h_flex()
@@ -1538,17 +1616,9 @@ fn main() {
                         InputState::new(window, cx).default_value("s3cret-password")
                     }),
                     new_port: cx.new(|cx| InputState::new(window, cx).placeholder("8443")),
-                    new_profile: cx.new(|cx| {
-                        SelectState::new(
-                            vec![
-                                gpui::SharedString::from("Разработчик"),
-                                gpui::SharedString::from("Бизнес-пользователь"),
-                            ],
-                            Some(IndexPath::new(0)),
-                            window,
-                            cx,
-                        )
-                    }),
+                    // Нарочно НЕ выбрано: так на витрине видно, что
+                    // подсказка отличима от выбранного значения.
+                    new_profile: None,
                     new_rod: 0,
                 });
                 let over = cx.new(|_| OverMode(false));
@@ -1575,18 +1645,7 @@ fn main() {
                     mount: cx.new(|cx| InputState::new(window, cx).default_value("/mnt/proekty")),
                     smb: cx.new(|cx| InputState::new(window, cx).default_value("3.1.1")),
                     encoding: cx.new(|cx| InputState::new(window, cx).default_value("utf8")),
-                    scope: cx.new(|cx| {
-                        SelectState::new(
-                            vec![
-                                gpui::SharedString::from("По файловым серверам"),
-                                gpui::SharedString::from("По службам MCP"),
-                                gpui::SharedString::from("По всей машине"),
-                            ],
-                            Some(IndexPath::new(0)),
-                            window,
-                            cx,
-                        )
-                    }),
+                    scope: Some(0),
                 });
                 let overlay = cx.new(|_| Overlay(true));
                 let chrome = cx.new(|cx| Bar {

@@ -9,7 +9,7 @@ use gpui::{
     InteractiveElement, IntoElement, ParentElement, RenderOnce, StyleRefinement, Styled, Window,
 };
 use std::time::Duration;
-use gpui_component::{h_flex, scroll::ScrollableElement, v_flex, ActiveTheme};
+use gpui_component::{h_flex, v_flex, ActiveTheme};
 
 use crate::theme::height::TITLE_BAR;
 
@@ -43,7 +43,11 @@ const MEASURE_WITH_PANEL_MAX: f32 = 760.;
 /// Какую долю свободного места занимает колонка, пока не упрётся в потолок.
 const MEASURE_SHARE: f32 = 0.82;
 /// Поля середины по бокам (`.body`).
-const GUTTER: f32 = 32.;
+///
+/// Носитель один на весь ящик и лежит у прокрутки: полоса прокрутки уходит
+/// ровно в это поле, и два числа тут разошлись бы молча — полоса встала бы
+/// не у края значений.
+use crate::scroll::GUTTER;
 /// Отбивка висячей панели от краёв окна (`.float`: top 46, bottom 14). Та же
 /// отбивка, что и у заголовка середины (`work_head`, см. `render`) — закон
 /// один: заголовок раздела и верх панели стоят на одной высоте. Второго числа
@@ -740,18 +744,7 @@ impl RenderOnce for Shell {
                                 // отрицательным отступом и возвращена
                                 // внутренним. Полоса рисуется по правому краю
                                 // области, то есть в поле, а не на значениях.
-                                div()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .mr(px(-GUTTER))
-                                    .child(
-                                        div()
-                                            .id("work")
-                                            .size_full()
-                                            .pr(px(GUTTER))
-                                            .child(self.work)
-                                            .overflow_y_scrollbar(),
-                                    ),
+                                crate::Scroll::new("work").child(self.work),
                             )
                             .when_some(self.work_foot, |this, foot| {
                                         this.child(
