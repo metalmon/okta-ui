@@ -262,7 +262,7 @@ impl RenderOnce for Chip {
                 this.cursor_pointer()
                     .tab_index(0)
                     .hover(|s| s.bg(t.accent))
-                    .focus(|s| s.border_color(t.ring))
+                    .focus_visible(|s| s.border_color(t.ring))
             })
             // Коробка отметки стоит всегда, даже пустая: см. [`mark_box`].
             .child(mark_box(self.mark, cx)

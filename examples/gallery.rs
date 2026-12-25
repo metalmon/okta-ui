@@ -1119,6 +1119,17 @@ impl Work {
                 )
             ),
             demo!(
+                "Спросить пустотой: какую роль берёт на себя эта машина",
+                Block::bare().child(
+                    okta_ui::Blank::new("Соединений пока нет")
+                        .action(Button::new("role-dial", "Подключаюсь сам — у меня есть код").full())
+                        .second(
+                            Button::new("role-accept", "Принимаю подключения — код выдаю я").full()
+                        )
+                )
+            )
+            .why("Главного среди двух ответов нет: это вопрос, а не действие с запасным путём. Если один из двух главный — второго не бывает"),
+            demo!(
                 "Сказать, что искали и не нашли",
                 Block::bare().child(okta_ui::Blank::new("Ничего не найдено"))
             ),
@@ -1370,7 +1381,7 @@ impl Work {
                             .border_color(t.border.opacity(0.6))
                             .text_color(theme::caption(cx))
                             .hover(|s| s.text_color(t.foreground))
-                            .focus(|s| s.text_color(t.foreground))
+                            .focus_visible(|s| s.text_color(t.foreground))
                             .child(
                                 Icon::empty()
                                     .path(if open { "icons/chevron-down.svg" } else { "icons/chevron-right.svg" })

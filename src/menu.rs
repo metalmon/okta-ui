@@ -371,7 +371,7 @@ where
                                         s.bg(t.accent)
                                     }
                                 })
-                                .focus(|s| {
+                                .focus_visible(|s| {
                                     if *danger {
                                         s.bg(t.danger.opacity(0.07))
                                     } else {

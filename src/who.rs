@@ -111,7 +111,7 @@ impl RenderOnce for Who {
             .cursor_pointer()
             .tab_index(0)
             .hover(|s| s.bg(t.muted))
-            .focus(|s| s.bg(t.muted))
+            .focus_visible(|s| s.bg(t.muted))
             .when(selected, |this| this.bg(t.muted))
             .when_some(self.icon, |this, path| {
                 this.child(

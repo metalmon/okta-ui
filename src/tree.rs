@@ -116,7 +116,7 @@ impl RenderOnce for Srv {
                         this.cursor_pointer()
                             .tab_index(0)
                             .hover(|s| s.bg(t.list_hover))
-                            .focus(|s| s.bg(t.list_hover))
+                            .focus_visible(|s| s.bg(t.list_hover))
                     })
                     .when(acts, |this| {
                         this.child(
@@ -283,7 +283,7 @@ impl RenderOnce for Leaf {
             .tab_index(0)
             .when(self.current, |this| this.bg(t.accent))
             .hover(|s| s.bg(t.list_hover))
-            .focus(|s| s.bg(t.list_hover))
+            .focus_visible(|s| s.bg(t.list_hover))
             // Отметка и полоз рисуются ОБЩИМИ носителями, теми же, что у
             // чипа: вид у них один, и вторая его запись разошлась бы с
             // первой при первой же правке.

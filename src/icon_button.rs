@@ -136,7 +136,7 @@ impl RenderOnce for IconButton {
             // он. Рамка стоит всегда и у не сфокусированной прозрачна - иначе
             // фокус сдвигал бы кнопку на пиксель.
             .when(enabled, |this| {
-                this.tab_index(0).focus(|s| s.border_color(t.ring))
+                this.tab_index(0).focus_visible(|s| s.border_color(t.ring))
             })
             // Нажатие дальше кнопки не идёт — но ТОЛЬКО у кнопки со своим
             // нажатием. Полоса заголовка окна ставит «тащить окно» на нажатие
