@@ -114,12 +114,21 @@ impl Button {
 impl RenderOnce for Button {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
+        let enabled = self.enabled;
+        // **Выключенная ГЛАВНАЯ теряет заливку.** Правило «выключенное
+        // читается одним признаком — цветом надписи» верно, пока кнопка
+        // светлая. У главной заливка цветная (жёлтая), и приглушённая
+        // надпись на ней становится нечитаемой — владелец поймал это на
+        // снимке «Сохранить». А заодно и неправдой: ярко-жёлтая кнопка
+        // обещает главное действие, которого сейчас нет.
+        //
+        // Поэтому выключенная главная выглядит выключенной обычной: ни
+        // заливки, ни обещания.
         let (bg, fg, border) = match self.kind {
             Kind::Plain => (t.background, t.foreground, Some(t.border)),
+            Kind::Primary if !enabled => (t.background, t.foreground, Some(t.border)),
             Kind::Primary => (t.primary, t.primary_foreground, None),
         };
-
-        let enabled = self.enabled;
         div()
             .id(self.id)
             // Нажимают и с клавиатуры. Рамка фокуса поверх своей: у кнопки с
