@@ -98,7 +98,12 @@ pub struct Field {
     holding: Option<gpui::AnyElement>,
     /// Без этого поля дело не пойдёт, а оно пустое.
     needed: bool,
+    /// Просят показать или скрыть знаки: см. [`Field::on_reveal`].
+    on_reveal: Option<RevealHandler>,
 }
+
+/// Кто просит показать или скрыть пароль.
+type RevealHandler = std::rc::Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 
 impl Field {
     pub fn new(label: impl Into<SharedString>, state: &Entity<InputState>) -> Self {
@@ -110,6 +115,7 @@ impl Field {
             secret: false,
             holding: None,
             needed: false,
+            on_reveal: None,
         }
     }
 
@@ -127,10 +133,38 @@ impl Field {
             secret: false,
             holding: Some(inner.into_any_element()),
             needed: false,
+            on_reveal: None,
         }
     }
 
-    /// Пароль: знаки скрыты. Глазок «показать» даёт сам набор.
+    /// Просят показать или скрыть знаки пароля.
+    ///
+    /// Орган отдаёт ЗАПРОШЕННОЕ положение — обратное нынешнему — и сам
+    /// ничего не меняет: скрытость ставит приложение, тем же зовом
+    /// `InputState::set_masked`, которым оно её и завело. Без этого зова
+    /// глазка нет вовсе: кнопка, которая обещает показать пароль и не
+    /// показывает, хуже отсутствующей.
+    pub fn on_reveal(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
+        self.on_reveal = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Пароль: знаки скрыты, и рядом глазок «показать».
+    ///
+    /// **Глазок рисует орган, а не набор.** У набора он написан
+    /// (`render_toggle_mask_button`), но не зван ни разу, а переключатель
+    /// скрытия (`toggle_masked`) закрыт внутри крейта. Поэтому глазок здесь
+    /// свой: обычная слитная кнопка-значок, та же, что у выбора папки, —
+    /// третьей формы кнопки у поля не бывает.
+    ///
+    /// **Скрытость держит состояние, а не орган.** Как и значение: поле
+    /// рисует то, что дали, и просит обратного нажатием. Поэтому зовущий,
+    /// заводя поле пароля, ставит `InputState::masked(true)` — иначе пароль
+    /// покажется открытым, и глазок будет предлагать «скрыть» то, что и так
+    /// видно.
+    ///
+    /// Своё действие поверх глазка не ставится: `secret` и `action` — две
+    /// кнопки на одно место, и орган роняет отладку, если дали оба.
     pub fn secret(mut self, secret: bool) -> Self {
         self.secret = secret;
         self
@@ -263,6 +297,25 @@ impl RenderOnce for Field {
             .as_ref()
             .is_some_and(|s| s.read(cx).focus_handle(cx).is_focused(window));
         let secret = self.secret;
+        debug_assert!(
+            !(secret && self.action.is_some()),
+            "у поля пароля уже есть кнопка — глазок «показать»; второй на то же место не встанет. Нужно своё действие рядом с паролем — значит это не `secret`"
+        );
+        // Глазок — слитная кнопка справа, та же форма, что у выбора папки.
+        // Имя от подписи: два поля пароля в одном окне с одним именем
+        // достались бы мыши одно вместо другого (так уже было у выбора).
+        // Скрыты ли знаки — говорит сам `secret`: это и есть та мера, и
+        // второй её у органа нет. Набор своей наружу не отдаёт вовсе
+        // (`is_masked` закрыт внутри крейта), так что держит её приложение —
+        // тем же зовом `set_masked`, которым заводило поле.
+        let eye = self.on_reveal.map(|on_reveal| {
+            crate::IconButton::bare(
+                gpui::ElementId::from(gpui::SharedString::from(format!("field-eye-{}", self.label))),
+                if secret { "icons/eye.svg" } else { "icons/eye-off.svg" },
+            )
+            .tooltip(if secret { "Показать" } else { "Скрыть" })
+            .on_click(move |_, window, cx| on_reveal(&!secret, window, cx))
+        });
 
         v_flex()
             .w_full()
@@ -320,7 +373,8 @@ impl RenderOnce for Field {
                                     }),
                                 ),
                         )
-                        .children(self.action),
+                        .children(self.action)
+                        .children(eye),
                 ),
                 (None, None) => this,
             })

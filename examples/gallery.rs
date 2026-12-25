@@ -961,6 +961,8 @@ struct Work {
     long: Entity<InputState>,
     /// Пустое поле для образца «без него дело не пойдёт».
     empty: Entity<InputState>,
+    /// Скрыты ли знаки пароля. Держит витрина: орган своего не помнит.
+    secret_hidden: bool,
 }
 
 impl Render for Work {
@@ -1252,9 +1254,16 @@ impl Work {
             )
             .why("Красится ПОДПИСЬ, а не рамка: красное поле читается «ошибка в том, что набрано», а здесь не набрано ничего. Звёздочки нет — она говорит «обязательно» всегда, и к концу формы глаз её не видит"),
             demo!(
-                "Спросить пароль",
-                okta_ui::Field::new("Пароль", &self.secret).secret(true)
-            ),
+                "Спросить пароль и дать его посмотреть",
+                okta_ui::Field::new("Пароль", &self.secret)
+                    .secret(self.secret_hidden)
+                    .on_reveal(cx.listener(|this, hide: &bool, window, cx| {
+                        this.secret_hidden = *hide;
+                        this.secret.update(cx, |s, cx| s.set_masked(*hide, window, cx));
+                        cx.notify();
+                    }))
+            )
+            .why("Скрытость держит приложение, а не орган: набор своей наружу не отдаёт вовсе. Глазка нет, пока не дали `on_reveal` — кнопка, которая обещает показать пароль и не показывает, хуже отсутствующей"),
             demo!(
                 "Дать действие на всю ширину — вторая законная форма кнопки",
                 Button::new("check-path", "Проверить путь").full()
@@ -1985,8 +1994,9 @@ fn main() {
                     scope: Some(0),
                     search: search.clone(),
                     secret: cx.new(|cx| {
-                        InputState::new(window, cx).default_value("s3cret-password")
+                        InputState::new(window, cx).default_value("s3cret-password").masked(true)
                     }),
+                    secret_hidden: true,
                     empty: cx.new(|cx| InputState::new(window, cx).placeholder("Укажите папку")),
                     long: cx.new(|cx| {
                         InputState::new(window, cx).default_value(
