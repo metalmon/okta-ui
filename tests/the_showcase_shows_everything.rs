@@ -21,7 +21,8 @@
 const ORGANS: &[&str] = &[
     "Ask", "Blank", "Block", "Button", "Card", "Chip", "Chrome", "Code", "Dialog", "Field", "Find",
     "Flow", "IconButton", "Key", "Leaf", "LogLine", "Menu", "Notice", "Panel", "Rail", "Row",
-    "Rows", "Scroll", "Sel", "Share", "Shell", "Sign", "Srv", "Step", "Tabs", "Toggle", "Who",
+    "Pace", "Rows", "Scroll", "Sel", "Share", "Shell", "Sign", "Srv", "Step", "Tabs", "Toggle",
+    "Who",
 ];
 
 /// Вывезенное, что органом не является: меры, роды, числа, чужие типы.

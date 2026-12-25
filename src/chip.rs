@@ -143,6 +143,7 @@ pub struct Chip {
     chevron: bool,
     current: bool,
     on_click: Option<crate::Handler>,
+    action: Option<crate::Button>,
     switch: Option<bool>,
     on_switch: Option<SwitchHandler>,
 }
@@ -157,6 +158,7 @@ impl Chip {
             chevron: false,
             current: false,
             on_click: None,
+            action: None,
             switch: None,
             on_switch: None,
         }
@@ -194,6 +196,21 @@ impl Chip {
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_click = Some(Rc::new(handler));
+        self
+    }
+
+    /// Одно действие в самой строке — перед полозом.
+    ///
+    /// Для дела, которое относится к ЭТОЙ записи и имеет смысл ровно сейчас:
+    /// «Прервать» у идущей операции. Не для «Открыть» и не для «Настроить» —
+    /// их место в панели, которую чип и открывает.
+    ///
+    /// Кнопка берётся органом ([`crate::Button`]), а не любым видом: своя
+    /// сборка «текст в рамке» рядом с настоящей кнопкой — ровно тот разнобой,
+    /// ради которого ящик и заведён. Слот один: два действия в строке — это
+    /// уже панель.
+    pub fn action(mut self, action: crate::Button) -> Self {
+        self.action = Some(action);
         self
     }
 
@@ -292,6 +309,11 @@ impl RenderOnce for Chip {
                         )
                     }),
             )
+            // Действие записи — перед полозом и стрелкой: оно относится к
+            // строке, а не ведёт с неё.
+            .when_some(self.action, |this, action| {
+                this.child(div().flex_shrink_0().child(action))
+            })
             // Стрелка только у нажимаемого и без свича: см. [`Chip::shows_chevron`].
             .when(shows_chevron, |this| {
                 this.child(
