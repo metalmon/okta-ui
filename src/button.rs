@@ -36,6 +36,8 @@ pub struct Button {
     fixed: bool,
     /// Цена нажатия: см. [`Button::tooltip`].
     tooltip: Option<SharedString>,
+    /// Дело идёт прямо сейчас: см. [`Button::busy`].
+    busy: bool,
     /// Во всю ширину родителя: см. [`Button::full`].
     wide: bool,
     enabled: bool,
@@ -52,6 +54,7 @@ impl Button {
             wide: false,
             enabled: true,
             tooltip: None,
+            busy: false,
             on_click: None,
         }
     }
@@ -97,6 +100,22 @@ impl Button {
         self
     }
 
+    /// Дело этой кнопки ИДЁТ ПРЯМО СЕЙЧАС.
+    ///
+    /// Кнопка при этом не нажимается — второй раз запускать нечего, — и
+    /// говорит об этом многоточием после слова: тем же знаком, которым
+    /// «идёт работа» сказано у отметки ([`crate::Mark::Busy`]) и в журнале.
+    /// Второго словаря на тот же факт ящик не заводит.
+    ///
+    /// **Кружка-вертушки нет.** Крутящийся значок обещает, что ход виден
+    /// здесь, — а он виден полосой доли ([`crate::Share`]) или строкой
+    /// журнала, там, где у хода есть число и имя. Кнопка говорит одно: её
+    /// дело занято.
+    pub fn busy(mut self, busy: bool) -> Self {
+        self.busy = busy;
+        self
+    }
+
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
@@ -114,7 +133,13 @@ impl Button {
 impl RenderOnce for Button {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
-        let enabled = self.enabled;
+        // Занятая кнопка не нажимается: второй раз запускать нечего.
+        let enabled = self.enabled && !self.busy;
+        let label = if self.busy {
+            SharedString::from(format!("{}…", self.label))
+        } else {
+            self.label
+        };
         // **Выключенная ГЛАВНАЯ теряет заливку.** Правило «выключенное
         // читается одним признаком — цветом надписи» верно, пока кнопка
         // светлая. У главной заливка цветная (жёлтая), и приглушённая
@@ -162,7 +187,7 @@ impl RenderOnce for Button {
             .text_size(crate::theme::size::ITEM)
             .when_some(border, |this, color| this.border_color(color))
             .when(enabled, |this| this.hover(|s| s.opacity(0.9)))
-            .child(self.label)
+            .child(label)
             // Цена нажатия — подсказкой, и она видна ДАЖЕ у выключенной
             // кнопки: «почему нельзя» человек спрашивает именно тогда, когда
             // нельзя.
