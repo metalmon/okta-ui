@@ -94,8 +94,24 @@ impl Sel {
     }
 }
 
+/// Ширина коробки, измеренная на прошлом кадре.
+///
+/// **Зачем мерить.** Список за коробкой обязан быть ТОЙ ЖЕ ширины: список
+/// уже своей коробки читается чужим предметом, случайно оказавшимся рядом, —
+/// владелец снял это с экрана 25.12.2026 («чет стрёмный какой-то»). А ширина
+/// коробки заранее неизвестна: она тянется по месту, которое дал родитель.
+///
+/// Набор ширины спуска всплывашке не сообщает (`PopoverState` её не несёт),
+/// поэтому меряем сами: коробка кладёт свою ширину сюда, а список берёт её
+/// на следующем кадре. Задержка в кадр ничего не стоит — список открывают
+/// после того, как коробку хоть раз нарисовали.
+fn measured(id: &ElementId, window: &mut Window, cx: &mut App) -> gpui::Entity<gpui::Pixels> {
+    let key = ElementId::from(SharedString::from(format!("sel-width-{id}")));
+    window.use_keyed_state(key, cx, |_, _| px(MIN_WIDTH))
+}
+
 impl RenderOnce for Sel {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         debug_assert!(
             self.on_pick.is_some(),
             "выбор ничего не выбирает (`on_pick` не задан): список откроется, пункт нажмётся, и ничего не случится"
@@ -108,7 +124,10 @@ impl RenderOnce for Sel {
         let current = self.current;
         let on_pick = self.on_pick;
 
-        let mut menu = crate::Menu::new(self.id).trigger(box_);
+        let width = measured(&self.id, window, cx);
+        let mut menu = crate::Menu::new(self.id.clone())
+            .width(*width.read(cx))
+            .trigger(box_.measure_into(width));
         for (at, item) in self.items.into_iter().enumerate() {
             let on_pick = on_pick.clone();
             menu = menu.choice(item, Some(at) == current, move |window, cx| {
@@ -127,6 +146,8 @@ impl RenderOnce for Sel {
 /// выбора, ровно та, из-за которой [`Sel`] и переделан.
 #[derive(IntoElement)]
 struct SelBox {
+    /// Куда класть измеренную ширину: см. [`measured`].
+    width: Option<gpui::Entity<gpui::Pixels>>,
     word: SharedString,
     /// Стоит ли в коробке значение или подсказка. Мера одна: цвет слова
     /// выводится отсюда, а не приходит рядом.
@@ -137,8 +158,16 @@ struct SelBox {
 }
 
 impl SelBox {
+    /// Мерить себя и класть ширину сюда — чтобы список за коробкой встал
+    /// той же ширины.
+    fn measure_into(mut self, width: gpui::Entity<gpui::Pixels>) -> Self {
+        self.width = Some(width);
+        self
+    }
+
     fn chosen(word: SharedString) -> Self {
         Self {
+            width: None,
             word,
             chosen: true,
             open: false,
@@ -147,6 +176,7 @@ impl SelBox {
 
     fn empty(hint: SharedString) -> Self {
         Self {
+            width: None,
             word: hint,
             chosen: false,
             open: false,
@@ -173,6 +203,7 @@ impl RenderOnce for SelBox {
         let dim: Hsla = crate::theme::caption(cx);
 
         h_flex()
+            .relative()
             .h(crate::theme::height::CONTROL)
             .min_w(px(MIN_WIDTH))
             .pl(px(10.))
@@ -196,6 +227,23 @@ impl RenderOnce for SelBox {
                     .size(px(14.))
                     .text_color(dim),
             )
+            // Коробка сообщает свою ширину — ею меряется список за ней (см.
+            // `measured`). Холст ничего не рисует: он здесь мерная лента.
+            .children(self.width.map(|width| {
+                gpui::canvas(
+                    move |bounds, _, cx| {
+                        if *width.read(cx) != bounds.size.width {
+                            width.update(cx, |w, cx| {
+                                *w = bounds.size.width;
+                                cx.notify();
+                            });
+                        }
+                    },
+                    |_, _, _, _| (),
+                )
+                .absolute()
+                .size_full()
+            }))
     }
 }
 
