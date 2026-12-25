@@ -34,6 +34,7 @@ const NOT_ORGANS: &[&str] = &[
     "Edge",
     "FLOOR",
     "FOOT_HEIGHT",
+    "GUTTER",
     "Handler",
     "KeyAnswer",
     "Kind",

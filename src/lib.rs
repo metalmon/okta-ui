@@ -140,7 +140,7 @@ pub use menu::{Edge, Menu};
 pub use notice::Notice;
 pub use panel::{KeyAnswer, Panel};
 pub use rail::{Rail, RailItem};
-pub use scroll::Scroll;
+pub use scroll::{Scroll, GUTTER};
 pub use sel::Sel;
 pub use share::Share;
 pub use sign::Sign;
