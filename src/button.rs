@@ -34,6 +34,8 @@ pub struct Button {
     label: SharedString,
     kind: Kind,
     fixed: bool,
+    /// Цена нажатия: см. [`Button::tooltip`].
+    tooltip: Option<SharedString>,
     /// Во всю ширину родителя: см. [`Button::full`].
     wide: bool,
     enabled: bool,
@@ -49,6 +51,7 @@ impl Button {
             fixed: false,
             wide: false,
             enabled: true,
+            tooltip: None,
             on_click: None,
         }
     }
@@ -79,6 +82,21 @@ impl Button {
     /// Можно ли нажать. Выключенная кнопка **остаётся на месте и остаётся
     /// читаемой**: пропадающая кнопка — это дырка в раскладке, а причину,
     /// почему нельзя, раздел говорит рядом словами.
+    /// Цена нажатия, сказанная ДО щелчка.
+    ///
+    /// **Это не имя кнопки** — имя у неё есть, оно написано на ней. Подсказка
+    /// здесь говорит, чего нажатие будет стоить: «старый ключ перестанет
+    /// работать», «несохранённое пропадёт». Такое не пишут на самой кнопке —
+    /// подпись стала бы фразой, — и не узнают после нажатия.
+    ///
+    /// Отсюда и разница с [`crate::IconButton::tooltip`]: там подсказка —
+    /// единственное имя, и без неё кнопки не бывает; здесь она добавляет к
+    /// имени цену, и нужна далеко не всякой.
+    pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
@@ -136,6 +154,14 @@ impl RenderOnce for Button {
             .when_some(border, |this, color| this.border_color(color))
             .when(enabled, |this| this.hover(|s| s.opacity(0.9)))
             .child(self.label)
+            // Цена нажатия — подсказкой, и она видна ДАЖЕ у выключенной
+            // кнопки: «почему нельзя» человек спрашивает именно тогда, когда
+            // нельзя.
+            .when_some(self.tooltip, |this, text| {
+                this.tooltip(move |window, cx| {
+                    gpui_component::tooltip::Tooltip::new(text.clone()).build(window, cx)
+                })
+            })
             .when_some(self.on_click.filter(|_| enabled), |this, handler| {
                 this.on_click(move |event, window, cx| handler(event, window, cx))
             })
