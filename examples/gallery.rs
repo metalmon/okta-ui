@@ -1773,20 +1773,25 @@ impl Work {
             )
             .side(okta_ui::Side {
                 who: Some(okta_ui::Computer::That),
-                print: "7f3a c91b 44de 0012".into(),
+                print: Some("7f3a c91b 44de 0012".into()),
                 said_name: Some("Ноутбук Петрова".into()),
                 thing: "Агентский клиент".into(),
             })
             .side(okta_ui::Side {
                 who: Some(okta_ui::Computer::This),
-                print: "0000 1111 2222 3333".into(),
+                // Себя мы не удостоверяем: у нашей колонки отпечатка нет.
+                print: None,
                 said_name: None,
                 thing: "Агенты".into(),
             })
             .toward(okta_ui::Toward::Left)
+            // Фраз о правах бывает несколько: одна про то, КАКИЕ права,
+            // другая про то, КТО их решает. Слитые в абзац, они читаются
+            // одной оговоркой.
             .rights("Сможет читать и запускать агентов на этом компьютере")
+            .rights("Что именно ему доступно, решает профиль соединения")
             .deadline("Ответить нужно до 18:00")
-            .queued(1)
+            .queued(3)
         };
 
         vec![

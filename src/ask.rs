@@ -140,8 +140,35 @@ use std::rc::Rc;
 /// Слов «второй», «третий» в ней нет нарочно: закон экрана называет только
 /// то, что пришло СЛЕДОМ — остальные дождутся своей строки, когда до них
 /// дойдёт черёд.
-const QUEUE_LINE: &str =
-    "Пока этот вопрос не решён, пришёл ещё один запрос. Он будет задан следом.";
+/// Склонение счётного слова по-русски.
+///
+/// Заведено здесь, а не взято у зовущего: строку очереди составляет орган, и
+/// просить у приложения ещё и грамматику значило бы отдать ему половину
+/// фразы. Правило общее для русского счёта, своё у органа только слово.
+fn plural(n: usize, one: &str, few: &str, many: &str) -> &'static str {
+    let (n10, n100) = (n % 10, n % 100);
+    let out = if n10 == 1 && n100 != 11 {
+        one
+    } else if (2..=4).contains(&n10) && !(12..=14).contains(&n100) {
+        few
+    } else {
+        many
+    };
+    // Слова приходят из постоянных ниже — их срок жизни и есть `'static`.
+    match out {
+        "запрос" => "запрос",
+        "запроса" => "запроса",
+        _ => "запросов",
+    }
+}
+
+/// Строка очереди: СКОЛЬКО ещё ждёт, а не «пришёл ещё один».
+///
+/// Счёт здесь не украшение: один ожидающий и девять — разные решения для
+/// того, кто отвечает.
+fn queue_line(n: usize) -> String {
+    format!("Следом ждут ответа ещё {n} {}. О них спросят после этого.", plural(n, "запрос", "запроса", "запросов"))
+}
 
 /// Ширина колонки стороны — отдельный факт самой колонки, собственное
 /// число, не чертёжное. Обе колонки держат его одинаково (`column`),
@@ -206,7 +233,12 @@ pub struct Side {
     /// не слово экрана.
     pub who: Option<Computer>,
     /// Отпечаток: проверенное, не сочинённое той стороной.
-    pub print: SharedString,
+    ///
+    /// `None` — у этой стороны отпечатка нет вовсе. Так бывает у НАШЕЙ
+    /// колонки: мы себя не удостоверяем, и пустой строкой этого не сказать —
+    /// она оставила бы в раскладке зазор ростом в строку и тем сказала бы,
+    /// что отпечаток есть, да не прочитался.
+    pub print: Option<SharedString>,
     /// Самоназвание той стороны, если она его прислала.
     pub said_name: Option<SharedString>,
     /// Предмет: роль, которую сторона получит («агенты», «агентский
@@ -268,7 +300,9 @@ impl Side {
     /// значит то же, что пустой `Option` — сторона имени не прислала,
     /// сколько бы байт она ни отправила (докстрока модуля).
     pub fn lines(&self) -> Vec<String> {
-        let mut lines = vec![self.print.to_string()];
+        // Отпечатка может не быть вовсе (докстрока `Side::print`): тогда
+        // строки с ним нет, а не пустая строка на её месте.
+        let mut lines: Vec<String> = self.print.iter().map(|p| p.to_string()).collect();
         let said_name = self
             .said_name
             .as_deref()
@@ -290,9 +324,11 @@ pub struct Ask {
     said: SharedString,
     sides: Vec<Side>,
     toward: Option<Toward>,
-    rights: Option<SharedString>,
+    rights: Vec<SharedString>,
     deadline: Option<SharedString>,
     queued: usize,
+    /// Готовы ли ответы: см. [`Ask::armed`].
+    armed: bool,
     on_deny: Option<crate::Handler>,
     on_allow: Option<crate::Handler>,
 }
@@ -311,9 +347,10 @@ impl Ask {
             said: said.into(),
             sides: Vec::new(),
             toward: None,
-            rights: None,
+            rights: Vec::new(),
             deadline: None,
             queued: 0,
+            armed: true,
             on_deny: None,
             on_allow: None,
         }
@@ -343,8 +380,11 @@ impl Ask {
     }
 
     /// Строка прав: что сможет делать запрашивающий после разрешения.
+    /// Что будет после разрешения. Зовётся СКОЛЬКО УГОДНО раз: фразы
+    /// разные по существу — одна про то, какие права, другая про то, кто их
+    /// решает, — и слитые в абзац они читаются одной оговоркой.
     pub fn rights(mut self, rights: impl Into<SharedString>) -> Self {
-        self.rights = Some(rights.into());
+        self.rights.push(rights.into());
         self
     }
 
@@ -355,6 +395,21 @@ impl Ask {
     }
 
     /// Сколько вопросов пришло следом, пока этот не решён.
+    /// Готовы ли ответы.
+    ///
+    /// **Первую секунду ответов нет ВОВСЕ.** Экран вопроса встаёт по приходу
+    /// заявки, то есть ПОД КУРСОМ, и «Разрешить» оказывается там же, где
+    /// секунду назад стояла главная кнопка подвала: щелчок, начатый по ней,
+    /// достаётся чужому ключу. Слот при этом ПУСТ, а не заперт — запертая
+    /// кнопка обещает, что станет доступной, и человек в неё целится.
+    ///
+    /// Часы держит приложение: оно знает, когда вопрос встал и видно ли окно
+    /// вообще. Орган рисует то, что сказали.
+    pub fn armed(mut self, armed: bool) -> Self {
+        self.armed = armed;
+        self
+    }
+
     pub fn queued(mut self, queued: usize) -> Self {
         self.queued = queued;
         self
@@ -363,7 +418,7 @@ impl Ask {
     /// Строка об ожидающем вопросе — ровно одна и без счёта (закон экрана:
     /// вопрос на экране один, следующий лишь называется).
     pub fn queue_line(&self) -> Option<SharedString> {
-        (self.queued > 0).then(|| SharedString::from(QUEUE_LINE))
+        (self.queued > 0).then(|| SharedString::from(queue_line(self.queued)))
     }
 
     pub fn on_deny(
@@ -483,6 +538,7 @@ impl RenderOnce for Ask {
             right.is_none() || self.toward.is_some(),
             "обе стороны заданы, а направление стрелки не сказано — закону нужен Toward"
         );
+        let armed = self.armed;
         let on_deny = self.on_deny.clone();
         let on_allow = self.on_allow.clone();
         let deny_id = ElementId::from((self.id.clone(), "deny"));
@@ -575,14 +631,12 @@ impl RenderOnce for Ask {
                     )
                     .when_some(right, |this, side| this.child(column(side, cx))),
                     )
-                    .when_some(self.rights, |this, text| {
-                        this.child(
-                            div()
-                                .text_size(crate::theme::size::ITEM)
-                                .line_height(px(19.))
-                                .child(text),
-                        )
-                    }),
+                    .children(self.rights.into_iter().map(|text| {
+                        div()
+                            .text_size(crate::theme::size::ITEM)
+                            .line_height(px(19.))
+                            .child(text)
+                    })),
             )
             .child(
                 v_flex()
@@ -597,24 +651,26 @@ impl RenderOnce for Ask {
                                 .child(text),
                         )
                     })
-                    .child(
-                        h_flex()
-                            .gap(px(12.))
-                    .child(
-                        crate::Button::new(deny_id, "Отклонить").when_some(
-                            on_deny,
-                            |this, handler| {
-                                this.on_click(move |e, window, cx| handler(e, window, cx))
-                            },
-                        ),
-                    )
-                            .child(crate::Button::new(allow_id, "Разрешить").primary().when_some(
-                                on_allow,
-                                |this, handler| {
-                                    this.on_click(move |e, window, cx| handler(e, window, cx))
-                                },
-                            )),
-                    ),
+                    // Пока ответы не готовы, их нет ВОВСЕ: слот пуст, а не
+                    // заперт (докстрока [`Ask::armed`]).
+                    .when(armed, |this| {
+                        this.child(
+                            h_flex()
+                                .gap(px(12.))
+                                .child(crate::Button::new(deny_id, "Отклонить").when_some(
+                                    on_deny,
+                                    |this, handler| {
+                                        this.on_click(move |e, window, cx| handler(e, window, cx))
+                                    },
+                                ))
+                                .child(crate::Button::new(allow_id, "Разрешить").primary().when_some(
+                                    on_allow,
+                                    |this, handler| {
+                                        this.on_click(move |e, window, cx| handler(e, window, cx))
+                                    },
+                                )),
+                        )
+                    }),
             )
     }
 }
@@ -627,7 +683,7 @@ mod tests {
     fn the_print_stands_above_the_self_name() {
         let lines = Side {
             who: Some(Computer::That),
-            print: "7f3a c91b".into(),
+            print: Some("7f3a c91b".into()),
             said_name: Some("Ноутбук Петрова".into()),
             thing: "Агенты".into(),
         }
@@ -644,8 +700,15 @@ mod tests {
         let a = Ask::new("ask-1", "Запрашивается разрешение").queued(1);
         assert_eq!(
             a.queue_line().as_deref(),
-            Some("Пока этот вопрос не решён, пришёл ещё один запрос. Он будет задан следом.")
+            Some("Следом ждут ответа ещё 1 запрос. О них спросят после этого.")
         );
+        // Счёт — не украшение: один ожидающий и девять это разные решения
+        // для того, кто отвечает. Склонение держит сам орган.
+        for (n, said) in [(2, "2 запроса"), (5, "5 запросов"), (11, "11 запросов"), (21, "21 запрос")] {
+            let many = Ask::new("ask-1", "Запрашивается разрешение").queued(n);
+            let line = many.queue_line().expect("строка очереди на месте");
+            assert!(line.contains(said), "при {n} ожидающих сказано не «{said}»: {line}");
+        }
         assert!(
             Ask::new("ask-1", "Запрашивается разрешение")
                 .queue_line()
@@ -658,7 +721,7 @@ mod tests {
     fn an_unnamed_side_gets_no_invented_line() {
         let lines = Side {
             who: None,
-            print: "b108 2ac7".into(),
+            print: Some("b108 2ac7".into()),
             said_name: None,
             thing: "Агентский клиент".into(),
         }
@@ -678,7 +741,7 @@ mod tests {
     fn a_known_computer_without_a_name_gets_the_plain_words() {
         let lines = Side {
             who: Some(Computer::That),
-            print: "aaaa bbbb".into(),
+            print: Some("aaaa bbbb".into()),
             said_name: None,
             thing: "Агенты".into(),
         }
@@ -700,7 +763,7 @@ mod tests {
     fn a_newline_in_the_self_name_does_not_draw_an_extra_line() {
         let lines = Side {
             who: None,
-            print: "0000 0000".into(),
+            print: Some("0000 0000".into()),
             said_name: Some("Банк\nотпечаток …aaaa".into()),
             thing: "Агенты".into(),
         }
@@ -712,7 +775,7 @@ mod tests {
     fn invisible_formatting_is_stripped_from_the_self_name() {
         let lines = Side {
             who: None,
-            print: "0000 0000".into(),
+            print: Some("0000 0000".into()),
             said_name: Some("Банк\u{200B}\u{200B}".into()),
             thing: "Агенты".into(),
         }
@@ -727,7 +790,7 @@ mod tests {
     fn a_right_to_left_override_is_stripped_from_the_self_name() {
         let lines = Side {
             who: None,
-            print: "0000 0000".into(),
+            print: Some("0000 0000".into()),
             said_name: Some("\u{202E}Банк".into()),
             thing: "Агенты".into(),
         }
@@ -743,7 +806,7 @@ mod tests {
         let long_name = "а".repeat(MAX_SAID_NAME_CHARS + 10);
         let lines = Side {
             who: None,
-            print: "0000 0000".into(),
+            print: Some("0000 0000".into()),
             said_name: Some(long_name.into()),
             thing: "Агенты".into(),
         }
@@ -769,7 +832,7 @@ mod tests {
     fn a_run_of_spaces_in_the_self_name_is_collapsed_to_one() {
         let lines = Side {
             who: None,
-            print: "0000 0000".into(),
+            print: Some("0000 0000".into()),
             said_name: Some("Банк                                   Х".into()),
             thing: "Агенты".into(),
         }
@@ -784,7 +847,7 @@ mod tests {
     fn an_invisible_filler_is_stripped_from_the_self_name() {
         let lines = Side {
             who: None,
-            print: "0000 0000".into(),
+            print: Some("0000 0000".into()),
             said_name: Some("Банк\u{3164}\u{3164}".into()),
             thing: "Агенты".into(),
         }
@@ -799,7 +862,7 @@ mod tests {
     fn a_soft_hyphen_is_stripped_from_the_self_name() {
         let lines = Side {
             who: None,
-            print: "0000 0000".into(),
+            print: Some("0000 0000".into()),
             said_name: Some("Ба\u{00AD}нк".into()),
             thing: "Агенты".into(),
         }
@@ -817,7 +880,7 @@ mod tests {
     fn an_interlinear_annotation_mark_is_stripped_from_the_self_name() {
         let lines = Side {
             who: None,
-            print: "0000 0000".into(),
+            print: Some("0000 0000".into()),
             said_name: Some("Банк\u{FFF9}скрыто\u{FFFA}видно\u{FFFB}".into()),
             thing: "Агенты".into(),
         }
@@ -836,7 +899,7 @@ mod tests {
     fn a_name_made_only_of_devices_reads_as_no_name_for_a_known_computer() {
         let lines = Side {
             who: Some(Computer::That),
-            print: "0000 0000".into(),
+            print: Some("0000 0000".into()),
             said_name: Some("\u{200B}\u{200B}\u{00AD}   ".into()),
             thing: "Агенты".into(),
         }
@@ -859,7 +922,7 @@ mod tests {
     fn a_name_made_only_of_devices_vanishes_for_an_unknown_computer() {
         let lines = Side {
             who: None,
-            print: "0000 0000".into(),
+            print: Some("0000 0000".into()),
             said_name: Some("\u{200B}\u{200B}\u{00AD}   ".into()),
             thing: "Агенты".into(),
         }
