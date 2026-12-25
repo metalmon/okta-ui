@@ -694,12 +694,12 @@ impl Render for Side {
             .child(
                 v_flex()
                     .gap_3()
-                    .child(label("Что произошло", cx))
+                    .child(section("Что произошло", cx))
                     .child(div().text_size(theme::size::NOTE).child(
                         "Машина перезагружена в 03:40. Служба не запустилась, и запускать \
                          её после загрузки некому: задача сторожа не заведена.",
                     ))
-                    .child(label("Из чего поднята", cx))
+                    .child(section("Из чего поднята", cx))
                     .child(
                         Rows::new()
                             .row(Row::new("Размещение").value("служба хоста"))
@@ -711,8 +711,155 @@ impl Render for Side {
     }
 }
 
-/// Подпись над куском: что именно он показывает.
-fn label(text: &str, cx: &App) -> impl IntoElement {
+/// Показать орган ВМЕСТЕ с зовом, которым он показан.
+///
+/// **Одна мера.** Код под видом — это не вторая запись того же: `stringify!`
+/// печатает то самое выражение, которое тут же и выполняется. Разойтись им
+/// нечем. Написанная рядом строка-двойник разошлась бы при первой же правке,
+/// и витрина начала бы врать — ровно тот разряд, за который этот ящик ругают.
+///
+/// Первым доводом — что человек этим делает, а не как орган называется:
+/// читающий ищет по действию.
+macro_rules! demo {
+    ($what:literal, $e:expr) => {
+        shown($what, readable(stringify!($e)), $e)
+    };
+}
+
+/// Приводит `stringify!` в читаемый вид.
+///
+/// Разборщик печатает лексемы через пробел (`okta_ui :: Field :: new ("Имя")`),
+/// и копировать такое неудобно. Склейка чинит только то, что развёл сам
+/// разборщик: пути, точки, скобки, запятые. **Внутри кавычек не трогается
+/// ничего** — там пробелы настоящие, и слова экрана ими и разделены.
+fn readable(raw: &str) -> String {
+    const BACKSLASH: u32 = 92;
+    // Два набора, а не один: перед запятой пробела не нужно, а ПОСЛЕ неё —
+    // нужно. Одним набором на оба случая получалось `new("Путь",&self.path)`.
+    let no_space_before = |c: char| matches!(c, '.' | ',' | ')' | ']' | ';' | '!' | ':');
+    let no_space_after = |c: char| matches!(c, '.' | '(' | '[' | ':' | '&' | '!');
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+
+    let mut out = String::with_capacity(raw.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut rest = raw.chars().peekable();
+    while let Some(c) = rest.next() {
+        if in_string {
+            out.push(c);
+            escaped = !escaped && c as u32 == BACKSLASH;
+            if !escaped && c == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match c {
+            '"' => {
+                in_string = true;
+                out.push(c);
+            }
+            // Пробел снимаем только возле знака, которому он не нужен.
+            ' ' => {
+                let next = rest.peek().copied().unwrap_or(' ');
+                let prev = out.chars().last().unwrap_or(' ');
+                // Скобка после имени — это зов или указатель места, и
+                // пробела там не бывает. Скобка после запятой — довод,
+                // и пробел перед ней настоящий.
+                let opens_a_call = matches!(next, '(' | '[') && word(prev);
+                if !(no_space_before(next) || no_space_after(prev) || opens_a_call) {
+                    out.push(' ');
+                }
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Один образец витрины: что им делают, как он выглядит, каким зовом сделан.
+///
+/// **Образец — единица витрины, а не экран.** Человек ищет не «раздел
+/// Формы», а «как сделать поле с выбором файла»; по этим трём полям он и
+/// ищется. Поэтому поиск фильтрует образцы, а не экраны.
+struct Demo {
+    what: SharedString,
+    code: String,
+    view: gpui::AnyElement,
+    /// Чего здесь НЕ делать и почему. Отвергнутое, названное вслух: иначе
+    /// его предложат заново — так уже было с перевёрнутой трапецией и с
+    /// третьей формой кнопки у поля.
+    why: Option<SharedString>,
+}
+
+fn shown(what: &str, code: String, view: impl IntoElement) -> Demo {
+    Demo {
+        what: what.into(),
+        code,
+        view: view.into_any_element(),
+        why: None,
+    }
+}
+
+impl Demo {
+    /// Чего тут не делать. Одной строкой, с причиной.
+    fn why(mut self, why: impl Into<SharedString>) -> Self {
+        self.why = Some(why.into());
+        self
+    }
+
+    /// Подходит ли образец под искомое. Ищем и по делу, и по зову: человек
+    /// может помнить имя органа, а может — только то, что им делают.
+    fn matches(&self, needle: &str) -> bool {
+        let needle = needle.trim().to_lowercase();
+        needle.is_empty()
+            || self.what.to_lowercase().contains(&needle)
+            || self.code.to_lowercase().contains(&needle)
+    }
+
+    fn render(self, cx: &App) -> gpui::AnyElement {
+        v_flex()
+            .w_full()
+            .pt_4()
+            .gap_2()
+            .child(
+                div()
+                    .text_size(theme::size::LABEL)
+                    .text_color(theme::caption(cx))
+                    .child(self.what),
+            )
+            .child(self.view)
+            .child(okta_ui::Code::new(
+                gpui::SharedString::from(self.code.clone()),
+                self.code,
+            ))
+            .children(self.why.map(|why| {
+                okta_ui::Notice::new(Mark::Warn, why)
+            }))
+            .into_any_element()
+    }
+}
+
+/// Страница витрины: образцы подряд, с отбивкой снизу под подвал.
+fn page(demos: Vec<Demo>, needle: &str, cx: &App) -> gpui::AnyElement {
+    let shown: Vec<_> = demos
+        .into_iter()
+        .filter(|demo| demo.matches(needle))
+        .collect();
+    if shown.is_empty() {
+        return okta_ui::Blank::new("Ничего не найдено")
+            .note(format!("Ни один образец не поминает «{needle}» ни делом, ни зовом"))
+            .into_any_element();
+    }
+    v_flex()
+        .pb(px(24.))
+        .children(shown.into_iter().map(|demo| demo.render(cx)))
+        .into_any_element()
+}
+
+/// Подзаголовок внутри СОДЕРЖИМОГО панели: «Что произошло», «Из чего
+/// поднята». К образцам витрины отношения не имеет — те подписывает сам
+/// [`Demo`].
+fn section(text: &str, cx: &App) -> impl IntoElement {
     div()
         .pt_4()
         .pb_1()
@@ -755,46 +902,78 @@ struct Work {
     encoding: Entity<InputState>,
     /// Что выбрано в «Области поиска» — место в списке.
     scope: Option<usize>,
+    /// Что ищут лупой в шапке. Та же сущность, что у [`Bar`]: искомое — один
+    /// факт, и второй его носитель разошёлся бы с первым молча.
+    search: Entity<InputState>,
+    /// Пароль в образце: своё поле, не общее с формой заведения — иначе два
+    /// образца на одном экране показывали бы одно и то же значение.
+    secret: Entity<InputState>,
 }
 
 impl Render for Work {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let needle = self.search.read(cx).value().to_string();
+        // Пока ищут — показываем образцы ВСЕЙ витрины, а не одного раздела.
+        // Иначе поиск отвечает «ничего не найдено» на то, что лежит
+        // разделом правее, и человек решает, что органа нет. Ровно эта
+        // ошибка и завела в окне 1c-connect вторую форму: не нашли — значит
+        // нет.
+        if !needle.trim().is_empty() {
+            return page(self.everything(cx), &needle, cx);
+        }
         match self.current.read(cx).now {
-            Screen::Lists => self.lists(cx).into_any_element(),
-            Screen::Progress => progress(cx).into_any_element(),
-            Screen::Forms => self.forms(cx).into_any_element(),
-            Screen::Tree => self.tree_screen(cx).into_any_element(),
-            Screen::Entry => self.entry_screen(cx).into_any_element(),
-            Screen::Panel => self.panel_screen(cx).into_any_element(),
-            Screen::Ask => self.ask_screen(cx).into_any_element(),
+            Screen::Lists => page(self.lists(cx), &needle, cx),
+            Screen::Progress => page(progress(), &needle, cx),
+            Screen::Forms => page(self.forms(cx), &needle, cx),
+            Screen::Tree => page(self.tree_screen(cx), &needle, cx),
+            Screen::Entry => page(self.entry_screen(cx), &needle, cx),
+            Screen::Panel => page(self.panel_screen(cx), &needle, cx),
+            Screen::Ask => page(self.ask_screen(cx), &needle, cx),
         }
     }
 }
 
 impl Work {
+    /// Все образцы витрины подряд — то, по чему идёт поиск.
+    ///
+    /// Собирается каждый раз заново и целиком: витрина мала, а список,
+    /// собранный один раз и запомненный, разошёлся бы с экранами при первой
+    /// же правке.
+    fn everything(&self, cx: &mut Context<Self>) -> Vec<Demo> {
+        let mut all = self.lists(cx);
+        all.extend(progress());
+        all.extend(self.forms(cx));
+        all.extend(self.tree_screen(cx));
+        all.extend(self.entry_screen(cx));
+        all.extend(self.panel_screen(cx));
+        all.extend(self.ask_screen(cx));
+        all
+    }
+
     /// Экран «Перечни»: чип во всех состояниях, группа, плотные строки.
-    fn lists(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn lists(&self, cx: &mut Context<Self>) -> Vec<Demo> {
         let switch_on = self.chip_switch;
-        v_flex()
-            .pb(px(24.))
-            .child(label("Чип: отметки", cx))
-            .child(
+        let open = self.open.clone();
+        let open_now = self.open.read(cx).0;
+        vec![
+            demo!(
+                "Показать запись списка с её состоянием",
                 Block::bare()
                     .child(Chip::new("c1", "Сделано").mark(Mark::Ok).note("шлюз на хосте · 5 контейнеров").chevron(true).on_click(|_, _, _| {}))
                     .child(Chip::new("c2", "Разошлось").mark(Mark::Warn).note("было srv-01, стало srv.example.test").chevron(true).on_click(|_, _, _| {}))
                     .child(Chip::new("c3", "Сломано").mark(Mark::Bad).note("не отвечает на 8443").chevron(true).on_click(|_, _, _| {}))
                     .child(Chip::new("c4", "Идёт работа").mark(Mark::Busy).note("загружено 3 образа из 5").chevron(true).on_click(|_, _, _| {}))
-                    .child(Chip::new("c5", "Неприменимо").mark(Mark::Off).note("только для машины с Linux").chevron(true).on_click(|_, _, _| {})),
-            )
-            .child(label("Чип: без отметки, без стрелки, выбранный", cx))
-            .child(
+                    .child(Chip::new("c5", "Неприменимо").mark(Mark::Off).note("только для машины с Linux").chevron(true).on_click(|_, _, _| {}))
+            ),
+            demo!(
+                "Показать запись, у которой нет состояния, панели или того и другого",
                 Block::bare()
                     .child(Chip::new("c6", "Запись без отметки").note("перечисление, а не приговор").chevron(true).on_click(|_, _, _| {}))
                     .child(Chip::new("c7", "Без стрелки").mark(Mark::Ok).note("панели у этой записи нет"))
-                    .child(Chip::new("c8", "Выбранный").mark(Mark::Ok).note("его панель открыта справа").chevron(true).on_click(|_, _, _| {}).current(true)),
-            )
-            .child(label("Чип: свич — положение ставит вызывающий, чип только рисует", cx))
-            .child(
+                    .child(Chip::new("c8", "Выбранный").mark(Mark::Ok).note("его панель открыта справа").chevron(true).on_click(|_, _, _| {}).current(true))
+            ),
+            demo!(
+                "Включить и выключить запись прямо в списке",
                 Block::bare().child(
                     Chip::new("c-switch", "Автозапуск агента")
                         .note(if switch_on { "включён" } else { "выключен" })
@@ -802,23 +981,15 @@ impl Work {
                         .on_switch(cx.listener(|this, on: &bool, _, cx| {
                             this.chip_switch = *on;
                             cx.notify();
-                        })),
-                ),
+                        }))
+                )
             )
-            .child(label(
-                "Чип: свич и нажатие вместе — стрелки нет, место справа занял свич",
-                cx,
-            ))
-            .child(
-                Block::bare().child({
-                    let open = self.open.clone();
-                    let open_now = self.open.read(cx).0;
+            .why("Своего положения чип не держит и сам себя не переключает: его ставит вызывающий"),
+            demo!(
+                "Дать записи и свич, и открытие панели — два разных жеста",
+                Block::bare().child(
                     Chip::new("c-switch-open", "Бухгалтерия")
-                        .note(if open_now {
-                            "панель открыта справа"
-                        } else {
-                            "нажмите строку — откроется панель"
-                        })
+                        .note(if open_now { "панель открыта справа" } else { "нажмите строку — откроется панель" })
                         .current(open_now)
                         .switch(self.chip_switch_open)
                         .on_switch(cx.listener(|this, on: &bool, _, cx| {
@@ -831,49 +1002,45 @@ impl Work {
                                 cx.notify();
                             });
                         })
-                }),
+                )
             )
-            .child(label("Плотные строки: их читают, а не нажимают", cx))
-            .child(
+            .why("Стрелки у такой записи нет: место справа занял свич, и два знака подряд читались бы как один"),
+            demo!(
+                "Перечислить пары «что — сколько», которые читают, а не нажимают",
                 Rows::new()
                     .row(Row::new("Ядро").value("6.18.38-astra"))
                     .row(Row::new("Свободно").value("57 ГБ"))
                     .row(Row::new("Права администратора").value("есть"))
-                    .row(Row::new("Комплект").value("C:\\dev\\example-app\\target\\debug").wrap(true))
+                    .row(Row::new("Комплект").value(r"C:\dev\example-app\target\debug").wrap(true))
                     .row(
                         Row::new("Примечание")
-                            .value(
-                                "Значение здесь — обычная проза с переносом по словам, а не \
-                                 путь и не число: моноширинный ей не идёт.",
-                            )
-                            .prose(true),
-                    ),
-            )
-            .child(label("Состояние: знак и слово", cx))
-            .child(
+                            .value("Значение здесь — обычная проза с переносом по словам, а не путь и не число: моноширинный ей не идёт.")
+                            .prose(true)
+                    )
+            ),
+            demo!(
+                "Сказать, работает ли что-то",
                 v_flex()
                     .gap_2()
                     .child(Sign::new(Mark::Ok, "Работает"))
                     .child(Sign::new(Mark::Bad, "Не работает"))
-                    .child(Sign::new(Mark::Off, "Не проверялось")),
+                    .child(Sign::new(Mark::Off, "Не проверялось"))
             )
-            .child(label("Пустое место: чего нет, почему и что сделать", cx))
-            .child(
+            .why("Цветного кружка тут нет: состояние говорит знаком И словом, иначе тому, кто цвет различает плохо, не сказано ничего"),
+            demo!(
+                "Сказать, что список пуст, и что с этим делать",
                 Block::bare().child(
                     okta_ui::Blank::new("Соединений пока нет")
                         .note("Заведите первое — оно появится в этом списке и останется тут после перезапуска")
-                        .action(Button::new("blank-new", "Завести соединение").primary()),
-                ),
-            )
-            .child(label("Пустое место без действия: искали и не нашли", cx))
-            .child(Block::bare().child(okta_ui::Blank::new("Ничего не найдено")))
-            .child(label(
-                "Прокрутка: полоса стоит в поле, а не на значениях",
-                cx,
-            ))
-            .child(
-                // Высоту коробке назначает зовущий: у самого органа её нет,
-                // он занимает, сколько дали.
+                        .action(Button::new("blank-new", "Завести соединение").primary())
+                )
+            ),
+            demo!(
+                "Сказать, что искали и не нашли",
+                Block::bare().child(okta_ui::Blank::new("Ничего не найдено"))
+            ),
+            demo!(
+                "Прокрутить длинный список",
                 div()
                     .w_full()
                     .h(px(150.))
@@ -889,47 +1056,46 @@ impl Work {
                                     if n % 4 == 0 { Mark::Bad } else { Mark::None },
                                     format!("строка журнала номер {n} — её видно только прокруткой"),
                                 )
-                            })),
-                        ),
-                    ),
+                            }))
+                        )
+                    )
             )
+            .why("Высоту коробке назначает вызывающий: у самого органа её нет, он занимает, сколько дали"),
+        ]
     }
 }
 
 /// Экран «Ход работы»: шаги обряда, полосы, журнал, тревога и замечание.
-fn progress(cx: &App) -> impl IntoElement {
-    v_flex()
-        .pb(px(24.))
-        .child(label("Шаги обряда: сделано, идёт, впереди", cx))
-        .child(
+fn progress() -> Vec<Demo> {
+    vec![
+        demo!(
+            "Показать, где мы в длинном обряде",
             v_flex()
                 .child(
                     Step::new("1", "Паспорт машины", Stage::Done)
                         .note("ядро 6.18.38 · 57 ГБ свободно"),
                 )
-                .child(
-                    Step::new("2", "Загрузка образов", Stage::Now).note("3 из 5 · backend-img"),
-                )
-                .child(
-                    Step::new("3", "Корень удостоверяющего центра", Stage::Ahead).note("ждёт"),
-                ),
+                .child(Step::new("2", "Загрузка образов", Stage::Now).note("3 из 5 · backend-img"))
+                .child(Step::new("3", "Корень удостоверяющего центра", Stage::Ahead).note("ждёт"))
         )
-        .child(label("Полоса хода: доля сделанного", cx))
-        .child(
+        .why("Цветных кружков у шагов нет: место на шкале говорит номер, насыщенность и линейка слева"),
+        demo!(
+            "Показать долю сделанного",
             v_flex()
                 .gap_3()
                 .child(Share::new(0.6, "3 из 5"))
-                .child(Share::new(1.0, "5 из 5")),
+                .child(Share::new(1.0, "5 из 5"))
         )
-        .child(label("Журнал: время, отметка, строка", cx))
-        .child(
+        .why("Полосу без числа не ставить: видно долю, но не видно, доля чего"),
+        demo!(
+            "Вести журнал: время, отметка, строка",
             v_flex()
                 .child(LogLine::new("16:51:01", Mark::None, "паспорт машины снят"))
                 .child(LogLine::new("16:51:04", Mark::Ok, "образы загружены"))
-                .child(LogLine::new("16:51:09", Mark::Bad, "комплект не выбран")),
-        )
-        .child(label("Замечание и тревога", cx))
-        .child(
+                .child(LogLine::new("16:51:09", Mark::Bad, "комплект не выбран"))
+        ),
+        demo!(
+            "Сказать о беде: замечание и тревога",
             v_flex()
                 .gap_2()
                 .child(Notice::new(
@@ -939,44 +1105,42 @@ fn progress(cx: &App) -> impl IntoElement {
                 .child(Notice::new(
                     Mark::Bad,
                     "Права сотрудника на документ не проверяются. Спросивший получит ответ из любого документа этой службы.",
-                )),
+                ))
         )
+        .why("Про хорошее и про ход дела замечанием не говорят — для этого есть журнал и полоса"),
+    ]
 }
 
 impl Work {
     /// Экран «Формы»: поля, выбор, переключатель рода, свёрнутое, файл.
-    fn forms(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn forms(&self, cx: &mut Context<Self>) -> Vec<Demo> {
         let t = cx.theme();
         let open = self.more_open;
         let rod = self.rod;
 
-        v_flex()
-            .pb(px(24.))
-            // Поле — ОРГАН (`okta_ui::Field`), а не сборка из подписи и
-            // ввода руками. Пока витрина собирала его своими `label`/`field`,
-            // каждый, кто смотрел сюда как на образец, переписывал их у себя
-            // — так и вышло у окна 1c-connect.
-            .child(div().pt_4().child(
-                // Кнопка у поля СЛИТНАЯ и со значком: это первая из двух
-                // законных форм. Прежде здесь стояла третья — кнопка со
-                // словом через зазор, — которой закон окна не знает.
+        vec![
+            demo!(
+                "Спросить путь к файлу и дать выбрать его окном системы",
                 okta_ui::Field::new("Путь рабочего места", &self.cred)
                     .mono(true)
-                    .pick(okta_ui::Pick::File),
-            ))
-            .child(div().pt_4().child(
-                okta_ui::Field::new("Путь на машине", &self.mount).mono(true),
-            ))
-            // Вторая законная форма: кнопка во всю ширину отдельной строкой.
-            .child(div().pt_4().child(
-                Button::new("check-path", "Проверить путь").full(),
-            ))
-            .child(label("Переключатель рода", cx))
-            .child(
-                // Орган набора, а не две крашеные коробки: он переключается,
-                // ходит стрелками и знает своё выбранное состояние. Ширину
-                // держит по содержимому — растянутый во всю колонку, он
-                // оставлял пустой хвост подложки.
+                    .pick(okta_ui::Pick::File)
+            )
+            .why("Кнопка у поля слитная и со значком — это первая из двух законных форм. Кнопка со словом через зазор — третья, и её не бывает"),
+            demo!(
+                "Спросить значение",
+                okta_ui::Field::new("Путь на машине", &self.mount).mono(true)
+            )
+            .why("Подпись стоит НАД полем: слева она съедает ширину у значения, а в окне 680 точек её и так мало"),
+            demo!(
+                "Спросить пароль",
+                okta_ui::Field::new("Пароль", &self.secret).secret(true)
+            ),
+            demo!(
+                "Дать действие на всю ширину — вторая законная форма кнопки",
+                Button::new("check-path", "Проверить путь").full()
+            ),
+            demo!(
+                "Дать выбрать род из двух-трёх",
                 div().flex().child(
                     TabBar::new("rod")
                         .segmented()
@@ -986,27 +1150,31 @@ impl Work {
                             cx.notify();
                         }))
                         .child("Билет Kerberos")
-                        .child("Пароль"),
-                ),
+                        .child("Пароль")
+                )
             )
-            .child(label("Выбор из списка: выбранное и невыбранное", cx))
-            .child(
+            .why("Орган набора, а не две крашеные коробки: он переключается, ходит стрелками и знает своё выбранное. Ширину держит по содержимому — растянутый во всю колонку оставляет пустой хвост подложки"),
+            demo!(
+                "Дать выбрать одно из многих",
                 okta_ui::Sel::new(
                     "scope",
-                    [
-                        "По файловым серверам",
-                        "По службам MCP",
-                        "По всей машине",
-                    ],
-                    self.scope,
+                    ["По файловым серверам", "По службам MCP", "По всей машине"],
+                    self.scope
                 )
                 .on_pick(cx.listener(|this, at: &usize, _, cx| {
                     this.scope = Some(*at);
                     cx.notify();
-                })),
+                }))
+            ),
+            demo!(
+                "Показать выбор, в котором ещё ничего не выбрано",
+                okta_ui::Sel::new("scope-empty", ["Разработчик", "Бизнес-пользователь"], None)
+                    .hint("Выберите профиль")
+                    .on_pick(|_, _, _| {})
             )
-            .child(label("Переключатель строкой: слово слева, полоз справа", cx))
-            .child(
+            .why("Подсказка приглушена, значение — в полную силу: иначе «Выберите профиль» читается как название профиля"),
+            demo!(
+                "Включить и выключить что-то одно",
                 Block::bare()
                     .child(
                         okta_ui::Toggle::new("t-live", "Соединение живо", self.chip_switch)
@@ -1014,27 +1182,28 @@ impl Work {
                             .on_switch(cx.listener(|this, on: &bool, _, cx| {
                                 this.chip_switch = *on;
                                 cx.notify();
-                            })),
+                            }))
                     )
                     .child(
                         okta_ui::Toggle::new("t-auto", "Запускать при входе", false)
-                            .on_switch(|_, _, _| {}),
-                    ),
+                            .on_switch(|_, _, _| {})
+                    )
             )
-            .child(label("Готовый текст: его копируют целиком", cx))
-            .child(okta_ui::Code::new(
-                "code-demo",
-                r"1c-connect serve --config C:\ProgramData\1c-connect\1c-connect.toml",
-            ))
-            .child(label("Файл: путь, который показывают, а не правят", cx))
-            .child(
+            .why("Полоз всегда справа: глаз ищет положения по одному столбцу у правого края"),
+            demo!(
+                "Дать готовый текст, который переносят к себе целиком",
+                okta_ui::Code::new(
+                    "code-demo",
+                    r"1c-connect serve --config C:\ProgramData\1c-connect\1c-connect.toml"
+                )
+            ),
+            demo!(
+                "Показать путь, который читают, а не правят",
                 h_flex()
                     .w_full()
                     .gap(px(10.))
                     .items_center()
                     .p(px(9.))
-                    // То же скругление, что у поля рядом: два разных у соседних
-                    // коробок читаются как две разные вещи.
                     .rounded(t.radius)
                     .border_1()
                     .border_color(t.border)
@@ -1044,18 +1213,17 @@ impl Work {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .font_family("JetBrains Mono")
+                            .font_family(theme::MONO)
                             .text_size(theme::size::NOTE)
-                            .child("mount error(112): Host is down"),
-                    ),
+                            .child("mount error(112): Host is down")
+                    )
             )
-            .child(label("Дополнительно: раскрывается по-настоящему", cx))
-            .child(
+            .why("Скругление то же, что у поля рядом: два разных у соседних коробок читаются как две разные вещи"),
+            demo!(
+                "Спрятать редкие настройки под «Дополнительно»",
                 Collapsible::new()
                     .open(open)
                     .motion_id("more")
-                    // Открывашка своя, по чертежу: строка со стрелкой, без
-                    // карточки и без подложки. Движение — органа набора.
                     .child(
                         h_flex()
                             .id("more-toggle")
@@ -1072,45 +1240,36 @@ impl Work {
                             .focus(|s| s.text_color(t.foreground))
                             .child(
                                 Icon::empty()
-                                    .path(if open {
-                                        "icons/chevron-down.svg"
-                                    } else {
-                                        "icons/chevron-right.svg"
-                                    })
-                                    .size(px(14.)),
+                                    .path(if open { "icons/chevron-down.svg" } else { "icons/chevron-right.svg" })
+                                    .size(px(14.))
                             )
                             .child(div().text_size(theme::size::NOTE).child("Дополнительно"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.more_open = !this.more_open;
                                 cx.notify();
-                            })),
+                            }))
                     )
                     .content(
-                        // `w_full` обязателен: содержимое открывашки само по
-                        // себе шириной с текст, и поля внутри сжимались, хотя
-                        // такие же поля выше идут во всю колонку.
                         v_flex()
                             .w_full()
                             .gap_2()
                             .pb_2()
                             .child(okta_ui::Field::new("Версия SMB", &self.smb))
-                            .child(okta_ui::Field::new("Кодировка имён", &self.encoding)),
-                    ),
+                            .child(okta_ui::Field::new("Кодировка имён", &self.encoding))
+                    )
             )
+            .why("`w_full` у содержимого обязателен: само по себе оно шириной с текст, и поля внутри сжимаются, хотя такие же поля выше идут во всю колонку"),
+        ]
     }
 
     /// Экран «Дерево и доступ»: узел с листьями и цепочка доступа.
-    fn tree_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn tree_screen(&self, cx: &mut Context<Self>) -> Vec<Demo> {
         let open = self.srv_open;
         let kind_open = self.kind_open;
         let live = self.live;
-        v_flex()
-            .pb(px(24.))
-            .child(label(
-                "Соединения деревом: род — узел, соединение — лист. Отметка и свич на листе",
-                cx,
-            ))
-            .child(
+        vec![
+            demo!(
+                "Показать соединения деревом и включать их прямо в нём",
                 v_flex()
                     .child(
                         okta_ui::Srv::new("kind-base", "База здесь")
@@ -1178,10 +1337,11 @@ impl Work {
                                         cx.notify();
                                     })),
                             ),
-                    ),
+                    )
             )
-            .child(label("Дерево: узел раскрывается, лист открывает панель", cx))
-            .child(
+            .why("Род — узел, соединение — лист. Отметка и свич стоят на листе, а не на узле: включают соединение, а не род"),
+            demo!(
+                "Показать папки деревом: узел раскрывается, лист открывает панель",
                 v_flex()
                     .child(
                         okta_ui::Srv::new("srv-otk", "Документы ОТК")
@@ -1229,11 +1389,11 @@ impl Work {
                     .child(
                         okta_ui::Srv::new("srv-buh", "Бухгалтерия")
                             .note("glossa-docs-buh · 9802 · 3 корпуса")
-                            .on_toggle(|_, _, _| {}),
-                    ),
-            )
-            .child(label("Цепочка доступа: кто это увидит", cx))
-            .child(
+                            .on_toggle(|_, _, _| {})
+                    )
+            ),
+            demo!(
+                "Показать, кто это в итоге увидит",
                 okta_ui::Flow::new()
                     .link("Папка на файловом сервере", Some(r"\\fs03\proekty"), true)
                     .step(
@@ -1244,20 +1404,21 @@ impl Work {
                         "Службы поиска ещё нет",
                         Some("папка добавляется без корпуса"),
                         false,
-                    ),
-            )
+                    )
+            ),
+        ]
     }
 
     /// Экран «Вход»: лист по центру, поиск и ключ.
-    fn entry_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        v_flex()
-            .pb(px(24.))
-            .child(label("Поиск: сужает то, что уже на экране", cx))
-            .child(okta_ui::Find::new(&self.find))
-            .child(label("Ключ: его сверяют посимвольно", cx))
-            .child(okta_ui::Key::new("Отпечаток корня", "3f:a1:9c:2e:77:0b"))
-            .child(label("Лист входа: окно без рейки и без панели", cx))
-            .child(
+    fn entry_screen(&self, cx: &mut Context<Self>) -> Vec<Demo> {
+        vec![
+            demo!("Сузить то, что уже на экране", okta_ui::Find::new(&self.find)),
+            demo!(
+                "Дать сверить ключ посимвольно",
+                okta_ui::Key::new("Отпечаток корня", "3f:a1:9c:2e:77:0b")
+            ),
+            demo!(
+                "Впустить в программу: лист входа, окно без рейки и без панели",
                 div()
                     .w_full()
                     .h(px(420.))
@@ -1273,111 +1434,89 @@ impl Work {
                             // Второй вход, а не отказ: окно проходится
                             // целиком на образцах, без машины.
                             .second(Button::new("demo", "Посмотреть на образцах"))
-                            .action(Button::new("connect", "Подключиться").primary()),
-                    ),
+                            .action(Button::new("connect", "Подключиться").primary())
+                    )
             )
+            .why("Второй вход, а не отказ: окно проходится целиком на образцах, без машины"),
+        ]
     }
 
     /// Экран «Панель»: открывает настоящую панель справа.
-    fn panel_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn panel_screen(&self, cx: &mut Context<Self>) -> Vec<Demo> {
         let open = self.open.read(cx).0;
-        v_flex()
-            .pt_4()
-            .gap_3()
-            .items_start()
-            .child(
-                div()
-                    .text_size(theme::size::KV)
-                    .text_color(theme::caption(cx))
-                    .child(if open {
-                        "Панель справа. Закрывается крестиком, стрелкой возврата или Esc."
-                    } else {
-                        "Панель закрыта. На узком окне она ляжет поверх раздела, а не сожмёт его."
-                    }),
-            )
-            .child(label("Меню по трём точкам: открывается, закрывается по щелчку мимо", cx))
-            .child(
-                okta_ui::Menu::new("work-menu")
-                    .item("Опросить сейчас", |_, _| {})
-                    .line()
-                    .danger("Удалить сервер", |_, _| {}),
-            )
-            // Второй вид панели: форма ЗАВЕДЕНИЯ. Без него витрина
-            // показывала только чтение, и `Panel::second` с полями ввода не
-            // нашёл бы никто — владелец спросил об этом первым делом.
-            .child(
-                Button::new("new-panel", "Завести сервер").on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.making.update(cx, |m, cx| {
-                            m.0 = true;
-                            cx.notify();
-                        });
-                        this.open.update(cx, |o, cx| {
-                            o.0 = true;
-                            cx.notify();
-                        });
-                    },
-                )),
-            )
-            .child(
-                Button::new("open-panel", if open { "Закрыть панель" } else { "Открыть панель" })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open.update(cx, |o, cx| {
-                            o.0 = !o.0;
-                            cx.notify();
-                        });
-                    })),
-            )
-            .child(label(
-                "Диалог: обычный, поверх приглушённого окна — откройте сначала панель \
-                 справа (кнопка выше), чтобы сравнить её крестик (наш `icons/x.svg`) с \
-                 крестиком диалога (набора) и увидеть приглушение на настоящем \
-                 содержимом, а не на пустом поле",
-                cx,
-            ))
-            .child(
+        vec![
+            demo!(
+                "Открыть настоящую панель справа — на чтение и на заведение",
                 h_flex()
                     .gap(px(7.))
                     .child(
-                        // Сообщение без действия: подвала у него нет, и
-                        // закрывают его крестиком набора (чужим, не нашим
-                        // `icons/x.svg` у `Panel`) или щелчком мимо.
-                        Button::new("open-dialog-message", "Диалог: сообщение").on_click(
-                            |_, window, cx| {
-                                window.open_dialog(cx, move |dialog, _, _| {
-                                    okta_ui::Dialog::new("copied", "Код скопирован")
-                                        .says(
-                                            "Код можно вставить в поле подключения — в буфере \
-                                             обмена он уже есть.",
-                                        )
-                                        .on_close(|_, _, _| {})
-                                        .apply(dialog)
+                        Button::new("new-panel", "Завести сервер").on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.making.update(cx, |m, cx| {
+                                    m.0 = true;
+                                    cx.notify();
+                                });
+                                this.open.update(cx, |o, cx| {
+                                    o.0 = true;
+                                    cx.notify();
                                 });
                             },
-                        ),
+                        ))
                     )
                     .child(
-                        // С действием: подвал приходит вместе с ним, и тихая
-                        // «Отмена» — законный исход рядом, а не сорванное
-                        // действие.
-                        Button::new("open-dialog-action", "Диалог: действие").on_click(
-                            |_, window, cx| {
-                                window.open_dialog(cx, move |dialog, _, _| {
-                                    okta_ui::Dialog::new("revoke", "Отозвать разрешение?")
-                                        .says("Доступ отозван для всех, кто им пользуется.")
-                                        .rows(
-                                            Rows::new()
-                                                .row(Row::new("Клиент").value("Ноутбук Петрова"))
-                                                .row(Row::new("Выдано").value("вчера в 14:32")),
-                                        )
-                                        .action(Button::new("revoke-do", "Отозвать").primary())
-                                        .on_close(|_, _, _| {})
-                                        .apply(dialog)
+                        Button::new("open-panel", if open { "Закрыть панель" } else { "Открыть панель" })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open.update(cx, |o, cx| {
+                                    o.0 = !o.0;
+                                    cx.notify();
                                 });
-                            },
-                        ),
-                    ),
+                            }))
+                    )
             )
+            .why("Крестик у панели обязателен: панель, которую нельзя закрыть, закрывает собой половину окна навсегда"),
+            demo!(
+                "Дать прочие действия по трём точкам",
+                okta_ui::Menu::new("work-menu")
+                    .item("Опросить сейчас", |_, _| {})
+                    .line()
+                    .danger("Удалить сервер", |_, _| {})
+            )
+            .why("Разрушительное действие идёт последним и цветом беды"),
+            demo!(
+                "Сказать сообщение, у которого нет решения",
+                Button::new("open-dialog-message", "Диалог: сообщение").on_click(
+                    |_, window, cx| {
+                        window.open_dialog(cx, move |dialog, _, _| {
+                            okta_ui::Dialog::new("copied", "Код скопирован")
+                                .says("Код можно вставить в поле подключения — в буфере обмена он уже есть.")
+                                .on_close(|_, _, _| {})
+                                .apply(dialog)
+                        });
+                    },
+                )
+            )
+            .why("Подвала у такого диалога нет: решения в нём нет, и кнопка «Хорошо» была бы решением ни о чём"),
+            demo!(
+                "Спросить подтверждение перед разрушительным",
+                Button::new("open-dialog-action", "Диалог: действие").on_click(
+                    |_, window, cx| {
+                        window.open_dialog(cx, move |dialog, _, _| {
+                            okta_ui::Dialog::new("revoke", "Отозвать разрешение?")
+                                .says("Доступ отозван для всех, кто им пользуется.")
+                                .rows(
+                                    Rows::new()
+                                        .row(Row::new("Клиент").value("Ноутбук Петрова"))
+                                        .row(Row::new("Выдано").value("вчера в 14:32")),
+                                )
+                                .action(Button::new("revoke-do", "Отозвать").primary())
+                                .on_close(|_, _, _| {})
+                                .apply(dialog)
+                        });
+                    },
+                )
+            )
+            .why("Тихая «Отмена» — законный исход рядом с действием, а не сорванное действие. Откройте сначала панель справа, чтобы сравнить её крестик (наш) с крестиком диалога (набора)"),
+        ]
     }
 
     /// Экран «Вопрос»: `Ask`, как он встаёт на раздел — не поверх окна
@@ -1390,9 +1529,12 @@ impl Work {
     /// умеет. Один первый показ этого предела на развёрнутом окне не
     /// докажет вовсе — второй стоит рядом специально, чтобы владелец увидел
     /// предел, не подгоняя под него размер окна сам.
-    fn ask_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn ask_screen(&self, cx: &mut Context<Self>) -> Vec<Demo> {
         if let Some(allowed) = self.ask_answered {
-            return div()
+            return vec![shown(
+                "Ответ на заявку дан — так выглядит исход",
+                String::from("// исход заявки держит приложение, а не орган"),
+                div()
                 .size_full()
                 .flex()
                 .items_center()
@@ -1413,8 +1555,8 @@ impl Work {
                                 cx.notify();
                             }),
                         )),
-                )
-                .into_any_element();
+                ),
+            )];
         }
 
         // Общее содержимое заявки — своё у каждого показа (`Ask` не
@@ -1443,14 +1585,9 @@ impl Work {
             .queued(1)
         };
 
-        v_flex()
-            .pb(px(24.))
-            .gap_3()
-            .child(label(
-                "На всю ширину раздела — обычно места хватает, колонки не теснятся",
-                cx,
-            ))
-            .child(
+        vec![
+            demo!(
+                "Спросить важное во весь раздел: кто, что и чем это грозит",
                 div()
                     .w_full()
                     .h(px(480.))
@@ -1473,13 +1610,11 @@ impl Work {
                                 this.ask_answered = Some(true);
                                 cx.notify();
                             })),
-                    ),
+                    )
             )
-            .child(label(
-                "Та же заявка в полосе 560 px: колонки по 280 не сжимаются и уходят за край",
-                cx,
-            ))
-            .child(
+            .why("Жёлтую кнопку «Разрешить» делает накладка палитры зовущего, а не сам орган: `Button::primary()` в ящике тёмный умолчанием"),
+            demo!(
+                "Та же заявка в полосе 560 точек — виден предел органа",
                 div()
                     .w(px(560.))
                     .h(px(480.))
@@ -1487,9 +1622,10 @@ impl Work {
                     .border_color(cx.theme().danger.opacity(0.6))
                     .rounded(cx.theme().radius)
                     .flex()
-                    .child(ask("ask-demo-narrow")),
+                    .child(ask("ask-demo-narrow"))
             )
-            .into_any_element()
+            .why("Колонки стороны жёсткие по 280 (`ask.rs`, `SIDE_COLUMN_WIDTH`): с полями, зазором и стрелкой экран просит около 700 точек и сжиматься не умеет"),
+        ]
     }
 }
 
@@ -1574,9 +1710,15 @@ fn main() {
             ]);
 
             let options = WindowOptions {
+                // Витрина открывается ШИРИНОЙ С ОКНО, ради которого она и
+                // есть: 1c-connect живёт в 680 точках у края экрана. На
+                // просторных 1200 любой образец выглядит хорошо и не
+                // доказывает ничего — предел находится только на целевой
+                // ширине. Растянуть окно по-прежнему можно: это начальный
+                // размер, а не потолок.
                 window_bounds: Some(gpui::WindowBounds::Windowed(gpui::Bounds::centered(
                     None,
-                    size(px(1200.), px(900.)),
+                    size(px(680.), px(860.)),
                     cx,
                 ))),
                 window_min_size: Some(size(px(okta_ui::MIN_WINDOW), px(480.))),
@@ -1622,6 +1764,11 @@ fn main() {
                     new_rod: 0,
                 });
                 let over = cx.new(|_| OverMode(false));
+                // Искомое заводится ДО обоих, кто его читает: и лупа в
+                // шапке, и середина смотрят в одну сущность.
+                let search = cx.new(|cx| {
+                    InputState::new(window, cx).placeholder("Что нужно сделать")
+                });
                 let work = cx.new(|cx| Work {
                     making: making.clone(),
                     current: current.clone(),
@@ -1646,17 +1793,19 @@ fn main() {
                     smb: cx.new(|cx| InputState::new(window, cx).default_value("3.1.1")),
                     encoding: cx.new(|cx| InputState::new(window, cx).default_value("utf8")),
                     scope: Some(0),
+                    search: search.clone(),
+                    secret: cx.new(|cx| {
+                        InputState::new(window, cx).default_value("s3cret-password")
+                    }),
                 });
                 let overlay = cx.new(|_| Overlay(true));
-                let chrome = cx.new(|cx| Bar {
+                let chrome = cx.new(|_| Bar {
                     current: current.clone(),
                     over: over.clone(),
                     overlay,
                     standard: false,
                     finding: false,
-                    find: cx.new(|cx| {
-                        InputState::new(window, cx).placeholder("Поиск по разделу")
-                    }),
+                    find: search.clone(),
                 });
 
                 let gallery = cx.new(|cx| Gallery {
@@ -1676,4 +1825,27 @@ fn main() {
             .unwrap();
             cx.activate(true);
         });
+}
+
+#[cfg(test)]
+mod tests {
+    /// Склейка чинит разведённое разборщиком и НЕ лезет внутрь кавычек.
+    ///
+    /// Второе важнее первого: слова экрана разделены настоящими пробелами, и
+    /// склейка, съевшая пробел в «Выбрать папку», показала бы зов, который не
+    /// собирается.
+    #[test]
+    fn the_shown_call_is_readable_and_keeps_its_words() {
+        assert_eq!(
+            super::readable(r#"okta_ui :: Field :: new ("Путь проекта", & self.path).mono (true)"#),
+            r#"okta_ui::Field::new("Путь проекта", &self.path).mono(true)"#
+        );
+    }
+
+    /// Кавычка внутри значения не закрывает его.
+    #[test]
+    fn an_escaped_quote_does_not_end_the_value() {
+        let raw = r#"f ("он сказал \" да \" и ушёл")"#;
+        assert_eq!(super::readable(raw), r#"f("он сказал \" да \" и ушёл")"#);
+    }
 }
