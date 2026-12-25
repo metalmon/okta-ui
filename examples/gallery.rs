@@ -959,6 +959,8 @@ struct Work {
     secret: Entity<InputState>,
     /// Заведомо длинное значение: образец края, а не удобства.
     long: Entity<InputState>,
+    /// Пустое поле для образца «без него дело не пойдёт».
+    empty: Entity<InputState>,
 }
 
 impl Render for Work {
@@ -1244,6 +1246,11 @@ impl Work {
                 okta_ui::Field::new("Путь на машине", &self.mount).mono(true)
             )
             .why("Подпись стоит НАД полем: слева она съедает ширину у значения, а в окне 680 точек её и так мало"),
+            demo!(
+                "Сказать, что без этого поля дело не пойдёт",
+                okta_ui::Field::new("Папка проекта", &self.empty).needed(true)
+            )
+            .why("Красится ПОДПИСЬ, а не рамка: красное поле читается «ошибка в том, что набрано», а здесь не набрано ничего. Звёздочки нет — она говорит «обязательно» всегда, и к концу формы глаз её не видит"),
             demo!(
                 "Спросить пароль",
                 okta_ui::Field::new("Пароль", &self.secret).secret(true)
@@ -1973,6 +1980,7 @@ fn main() {
                     secret: cx.new(|cx| {
                         InputState::new(window, cx).default_value("s3cret-password")
                     }),
+                    empty: cx.new(|cx| InputState::new(window, cx).placeholder("Укажите папку")),
                     long: cx.new(|cx| {
                         InputState::new(window, cx).default_value(
                             r"\\fs03\obmen\proekty\2026\dekabr\otk\chertezhi\korpus-3\reviziya-7",
