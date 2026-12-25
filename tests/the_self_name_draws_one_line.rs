@@ -40,13 +40,17 @@ fn self_name_branch() -> String {
     let (body, _) = after_column
         .split_once("fn render(")
         .expect("render идёт в файле следом за column — иначе охват слетел на весь хвост файла");
-    let (_, after_else) = body
-        .split_once("} else {")
-        .expect("у column есть ветка средней строки (`} else {`)");
-    let (middle_branch, _) = after_else
+    // Ветка ищется по РОДУ строки, а не по месту в цепочке `if`. Прежде
+    // сторож резал по `} else {` — и слетел, как только колонка стала
+    // красить строки по роду (`Line::Said`), а не по порядковому номеру.
+    // Род — и есть то, о чём сторож: самоназвание сочиняет та сторона.
+    let (_, after_said) = body
+        .split_once("Line::Said(_) => {")
+        .expect("у column есть ветка самоназвания (`Line::Said`)");
+    let (said_branch, _) = after_said
         .split_once("}))")
-        .expect("ветка средней строки кончается там же, где зов `.children(` (`}))`)");
-    middle_branch.to_string()
+        .expect("ветка самоназвания кончается там же, где зов `.children(` (`}))`)");
+    said_branch.to_string()
 }
 
 #[test]

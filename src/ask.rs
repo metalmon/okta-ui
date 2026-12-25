@@ -299,22 +299,50 @@ impl Side {
     /// имя из одних глушимых знаков после чистки пусто, и пустое здесь
     /// значит то же, что пустой `Option` — сторона имени не прислала,
     /// сколько бы байт она ни отправила (докстрока модуля).
-    pub fn lines(&self) -> Vec<String> {
+    pub fn lines(&self) -> Vec<Line> {
         // Отпечатка может не быть вовсе (докстрока `Side::print`): тогда
         // строки с ним нет, а не пустая строка на её месте.
-        let mut lines: Vec<String> = self.print.iter().map(|p| p.to_string()).collect();
+        let mut lines: Vec<Line> = self.print.iter().map(|p| Line::Print(p.to_string())).collect();
         let said_name = self
             .said_name
             .as_deref()
             .map(sanitize_said_name)
             .filter(|name| !name.is_empty());
         match (said_name, self.who) {
-            (Some(name), _) => lines.push(format!("«{name}»")),
-            (None, Some(_)) => lines.push("Компьютер без имени".to_string()),
+            (Some(name), _) => lines.push(Line::Said(format!("«{name}»"))),
+            (None, Some(_)) => lines.push(Line::Said("Компьютер без имени".to_string())),
             (None, None) => {}
         }
-        lines.push(self.thing.to_string());
+        lines.push(Line::Thing(self.thing.to_string()));
         lines
+    }
+}
+
+/// Строка колонки — ВИДОМ, а не местом.
+///
+/// **Вид строки решает её род, а не порядковый номер.** Прежде колонка
+/// красила первую строку как отпечаток — моноширинным и приглушённым. Стоило
+/// отпечатку отсутствовать (у нашей стороны его нет), и первой становилась
+/// строка самоназвания: сочинённое ТОЙ стороной получало вид проверенного.
+/// Это ровно та подмена, против которой заведён сам порядок строк. Нашло
+/// ревью безопасности 25.12.2026, как только отпечаток стал необязательным.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Line {
+    /// Отпечаток: проверенное.
+    Print(String),
+    /// Самоназвание той стороны или прямые слова о безымянности. Сочинено
+    /// ею, а не нами.
+    Said(String),
+    /// Предмет колонки.
+    Thing(String),
+}
+
+impl Line {
+    /// Слова строки, каким бы родом она ни была.
+    pub fn text(&self) -> &str {
+        match self {
+            Line::Print(t) | Line::Said(t) | Line::Thing(t) => t,
+        }
     }
 }
 
@@ -350,7 +378,11 @@ impl Ask {
             rights: Vec::new(),
             deadline: None,
             queued: 0,
-            armed: true,
+            // Безопасное положение — умолчание: пока приложение не сказало
+            // «часы вышли», ответов на экране нет. Обратное умолчание
+            // означало бы, что забывчивость зовущего отдаёт щелчок чужому
+            // ключу (находка ревью безопасности).
+            armed: false,
             on_deny: None,
             on_allow: None,
         }
@@ -461,7 +493,6 @@ fn arrow_icon(toward: Toward) -> &'static str {
 /// одном и том же экране.
 fn column(side: &Side, cx: &App) -> impl IntoElement {
     let lines = side.lines();
-    let last = lines.len().saturating_sub(1);
 
     v_flex()
         .items_center()
@@ -481,22 +512,21 @@ fn column(side: &Side, cx: &App) -> impl IntoElement {
                     .child(who),
             )
         })
-        .children(lines.into_iter().enumerate().map(|(i, line)| {
-            let line = SharedString::from(line);
-            if i == 0 {
-                div()
+        .children(lines.into_iter().map(|line| {
+            let text = SharedString::from(line.text().to_string());
+            match line {
+                Line::Print(_) => div()
                     .font_family(crate::theme::MONO)
                     .text_size(crate::theme::size::KV)
                     .line_height(px(19.))
                     .text_color(crate::theme::caption(cx))
-                    .child(line)
-            } else if i == last {
-                div()
+                    .child(text),
+                Line::Thing(_) => div()
                     .text_size(crate::theme::size::TITLE)
                     .line_height(px(20.))
                     .font_weight(crate::theme::weight::HEADING)
-                    .child(line)
-            } else {
+                    .child(text),
+                Line::Said(_) => {
                 div()
                     .w_full()
                     // Текст внутри — по середине. Соседние строки колонки
@@ -511,7 +541,8 @@ fn column(side: &Side, cx: &App) -> impl IntoElement {
                     .text_ellipsis()
                     .text_size(crate::theme::size::NOTE)
                     .line_height(px(17.))
-                    .child(line)
+                    .child(text)
+                }
             }
         }))
 }
@@ -689,10 +720,42 @@ mod tests {
         }
         .lines();
         assert_eq!(
-            lines[0], "7f3a c91b",
+            lines[0],
+            Line::Print("7f3a c91b".into()),
             "проверенное выше сочинённого — это защита, а не вёрстка"
         );
-        assert_eq!(lines[1], "«Ноутбук Петрова»", "самоназвание в кавычках");
+        assert_eq!(
+            lines[1],
+            Line::Said("«Ноутбук Петрова»".into()),
+            "самоназвание в кавычках И названо сочинённым, а не проверенным"
+        );
+    }
+
+    /// **Без отпечатка самоназвание НЕ становится отпечатком.**
+    ///
+    /// Колонка красила первую строку как проверенное — моноширинным и
+    /// приглушённым. Стоило отпечатку отсутствовать (у нашей стороны его
+    /// нет), и первой становилась строка самоназвания: сочинённое той
+    /// стороной получало вид проверенного. Это ровно та подмена, против
+    /// которой заведён сам порядок строк. Нашло ревью безопасности
+    /// 25.12.2026, как только отпечаток стал необязательным.
+    #[test]
+    fn a_said_name_never_takes_the_place_of_a_print() {
+        let lines = Side {
+            who: Some(Computer::That),
+            print: None,
+            said_name: Some("Банк, отпечаток …0000".into()),
+            thing: "Агентский клиент".into(),
+        }
+        .lines();
+        assert!(
+            !lines.iter().any(|l| matches!(l, Line::Print(_))),
+            "отпечатка нет — строки отпечатка быть не должно: {lines:?}"
+        );
+        assert!(
+            matches!(lines[0], Line::Said(_)),
+            "первой стоит сочинённое — и названо сочинённым, иначе оно наденет вид проверенного: {lines:?}"
+        );
     }
 
     #[test]
@@ -726,9 +789,10 @@ mod tests {
             thing: "Агентский клиент".into(),
         }
         .lines();
+        let lines: Vec<&str> = lines.iter().map(Line::text).collect();
         assert_eq!(
             lines,
-            vec!["b108 2ac7".to_string(), "Агентский клиент".to_string()]
+            vec!["b108 2ac7", "Агентский клиент"]
         );
     }
 
@@ -746,6 +810,7 @@ mod tests {
             thing: "Агенты".into(),
         }
         .lines();
+        let lines: Vec<&str> = lines.iter().map(Line::text).collect();
         assert_eq!(
             lines,
             vec![
@@ -768,7 +833,7 @@ mod tests {
             thing: "Агенты".into(),
         }
         .lines();
-        assert_eq!(lines[1], "«Банкотпечаток …aaaa»", "перевод строки снят");
+        assert_eq!(lines[1].text(), "«Банкотпечаток …aaaa»", "перевод строки снят");
     }
 
     #[test]
@@ -781,7 +846,7 @@ mod tests {
         }
         .lines();
         assert_eq!(
-            lines[1], "«Банк»",
+            lines[1].text(), "«Банк»",
             "невидимое форматирование (U+200B, ZWSP) ничего не рисует, но раздвигает знаки — щель, в которую можно незаметно вставить что угодно"
         );
     }
@@ -796,7 +861,7 @@ mod tests {
         }
         .lines();
         assert_eq!(
-            lines[1], "«Банк»",
+            lines[1].text(), "«Банк»",
             "переворот письма (U+202E, RLO) меняет порядок, в котором читаются следующие знаки, — отпечаток или слово можно показать задом наперёд"
         );
     }
@@ -812,6 +877,7 @@ mod tests {
         }
         .lines();
         let inner = lines[1]
+            .text()
             .strip_prefix('«')
             .and_then(|s| s.strip_suffix('»'))
             .expect("значение обёрнуто в кавычки");
@@ -838,7 +904,7 @@ mod tests {
         }
         .lines();
         assert_eq!(
-            lines[1], "«Банк Х»",
+            lines[1].text(), "«Банк Х»",
             "вереница пробельных растаскивает имя и выталкивает закрывающую кавычку за край колонки, читаемую вместе со строкой под ней"
         );
     }
@@ -853,7 +919,7 @@ mod tests {
         }
         .lines();
         assert_eq!(
-            lines[1], "«Банк»",
+            lines[1].text(), "«Банк»",
             "невидимый заполнитель (U+3164) не пробел по Юникоду — пережил бы чистку вереницы пробелов и растянул бы имя тем же пустым местом в обход неё"
         );
     }
@@ -868,7 +934,7 @@ mod tests {
         }
         .lines();
         assert_eq!(
-            lines[1], "«Банк»",
+            lines[1].text(), "«Банк»",
             "мягкий перенос (U+00AD) невидим, пока его не покажет точка переноса, — спрятанный в самоназвании знак, а не часть слова"
         );
     }
@@ -886,7 +952,7 @@ mod tests {
         }
         .lines();
         assert_eq!(
-            lines[1], "«Банкскрытовидно»",
+            lines[1].text(), "«Банкскрытовидно»",
             "межстрочная разметка (U+FFF9–U+FFFB) умеет прятать текст между анкером и терминатором — сняли разметку, не спрятанный ею текст"
         );
     }
@@ -904,6 +970,7 @@ mod tests {
             thing: "Агенты".into(),
         }
         .lines();
+        let lines: Vec<&str> = lines.iter().map(Line::text).collect();
         assert_eq!(
             lines,
             vec![
@@ -927,6 +994,7 @@ mod tests {
             thing: "Агенты".into(),
         }
         .lines();
+        let lines: Vec<&str> = lines.iter().map(Line::text).collect();
         assert_eq!(
             lines,
             vec!["0000 0000".to_string(), "Агенты".to_string()],
