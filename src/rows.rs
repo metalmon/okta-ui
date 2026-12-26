@@ -216,12 +216,19 @@ impl RenderOnce for Key {
             .when(self.copy, |this| {
                 let value = self.value.clone();
                 this.child(
-                    crate::IconButton::bare("copy", "icons/copy.svg").on_click(
-                        move |_, _, cx: &mut App| {
-                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                value.to_string(),
-                            ));
-                        },
+                    // По базовой линии кнопка не выравнивается: у подписи и
+                    // значения она есть, у коробки 30×30 — нет, и по чужой
+                    // базовой линии значок проваливается ниже строки.
+                    // `self_center` ставит его по середине строки, как у всех
+                    // прочих органов со значком.
+                    div().self_center().child(
+                        crate::IconButton::bare("copy", "icons/copy.svg").on_click(
+                            move |_, _, cx: &mut App| {
+                                cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                    value.to_string(),
+                                ));
+                            },
+                        ),
                     ),
                 )
             })
